@@ -1,0 +1,322 @@
+import SwiftUI
+
+struct TrackTagView: View {
+    let track: Track
+
+    @ObservedObject private var tagStore = TagStore.shared
+    @ObservedObject private var tagDefs  = TagDefinitions.shared
+
+    @State private var addingToCategoryID: String? = nil
+    @State private var newTagName = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                trackHeader
+                ratingSection
+                ForEach(tagDefs.categories) { category in
+                    TagSectionView(
+                        category: category,
+                        trackID: track.id,
+                        onAddTag: { addingToCategoryID = category.id }
+                    )
+                }
+                Spacer(minLength: 120)   // room for mini player
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(track.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Add custom tag", isPresented: Binding(
+            get: { addingToCategoryID != nil },
+            set: { if !$0 { addingToCategoryID = nil } }
+        )) {
+            TextField("Tag name", text: $newTagName)
+            Button("Add") {
+                if let catID = addingToCategoryID {
+                    tagDefs.addCustomTag(newTagName, toCategoryID: catID)
+                }
+                newTagName = ""
+                addingToCategoryID = nil
+            }
+            Button("Cancel", role: .cancel) {
+                newTagName = ""
+                addingToCategoryID = nil
+            }
+        }
+    }
+
+    // MARK: – Track header
+
+    var trackHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(track.title)
+                .font(.headline)
+                .lineLimit(2)
+            HStack(spacing: 4) {
+                Text(track.artist)
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                if !track.album.isEmpty {
+                    Text("·").foregroundColor(.secondary)
+                    Text(track.album)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            // Metadata chips row: genre · bpm · key
+            HStack(spacing: 6) {
+                if !track.genre.isEmpty {
+                    metaChip(track.genre, icon: "guitars")
+                }
+                let bpm = track.bpm > 0 ? track.bpm : tagStore.tags(for: track.id).bpm
+                if bpm > 0 {
+                    metaChip("\(Int(bpm.rounded())) BPM", icon: "metronome")
+                }
+                let key = tagStore.tags(for: track.id).key
+                if !key.isEmpty {
+                    metaChip(key, icon: "music.note")
+                }
+            }
+            let total = tagStore.tags(for: track.id).totalCount
+            if total > 0 {
+                Text("\(total) tag\(total == 1 ? "" : "s") selected")
+                    .font(.caption)
+                    .foregroundColor(.accentColor)
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    private func metaChip(_ label: String, icon: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.system(size: 9))
+            Text(label).font(.caption2)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 3)
+        .background(Color(.tertiarySystemGroupedBackground))
+        .foregroundColor(.secondary)
+        .clipShape(Capsule())
+    }
+
+    // Key is read-only (imported from Rekordbox) — no editing UI needed.
+
+    // MARK: – Rating section
+
+    var ratingSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Section header
+            HStack {
+                Text("RATING")
+                    .font(.caption.bold())
+                    .foregroundColor(.secondary)
+                    .tracking(1)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemGroupedBackground))
+
+            VStack(spacing: 10) {
+                // My Rating (editable)
+                HStack {
+                    Text("My Rating")
+                        .font(.body)
+                    Spacer()
+                    StarRatingView(
+                        rating: Binding(
+                            get: { tagStore.tags(for: track.id).rating },
+                            set: { tagStore.setRating($0, forTrack: track.id) }
+                        ),
+                        interactive: true
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                // Library rating (read-only, only shown if set in Music app)
+                if track.libraryRating > 0 {
+                    Divider().padding(.leading, 16)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("iTunes / Music")
+                                .font(.body)
+                            Text("Read-only from your library")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        StarRatingView(rating: .constant(track.libraryRating), interactive: false)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+        .padding(.top, 20)
+    }
+}
+
+// MARK: – Star rating component
+
+struct StarRatingView: View {
+    @Binding var rating: Int
+    var interactive: Bool = true
+    var starCount: Int    = 5
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(1...starCount, id: \.self) { star in
+                Image(systemName: star <= rating ? "star.fill" : "star")
+                    .foregroundColor(star <= rating ? .yellow : Color(.systemGray3))
+                    .font(.title3)
+                    .onTapGesture {
+                        guard interactive else { return }
+                        // Tap same star again → clear rating
+                        rating = (rating == star) ? 0 : star
+                    }
+            }
+        }
+        .animation(.easeInOut(duration: 0.1), value: rating)
+    }
+}
+
+// MARK: – Tag section
+
+struct TagSectionView: View {
+    let category: TagCategory
+    let trackID: String
+    let onAddTag: () -> Void
+
+    @ObservedObject private var tagStore = TagStore.shared
+
+    /// All tags to display: predefined list + any Rekordbox tags that belong
+    /// All tags to display: predefined list + any phone-active or rekordbox tags
+    /// that belong to this category but aren't in the predefined list.
+    private func allTagsToShow() -> [String] {
+        let tt = tagStore.tags(for: trackID)
+        // All tags currently active in this category's set on the phone
+        let activeCategoryTags: Set<String> = tt[category.id]
+        // Extra = active tags not in the predefined list (custom / legacy / RB extras)
+        let extra = activeCategoryTags.filter { !category.tags.contains($0) }
+        return category.tags + extra.sorted()
+    }
+
+    private func categoryID(of tag: String) -> String {
+        // Quick reverse-lookup from TagDefinitions
+        for cat in TagDefinitions.shared.categories {
+            if cat.tags.contains(tag) { return cat.id }
+        }
+        return category.id
+    }
+
+    var body: some View {
+        let allTags = allTagsToShow()
+        VStack(alignment: .leading, spacing: 0) {
+            sectionHeader
+            ForEach(allTags, id: \.self) { tag in
+                let state = tagStore.tags(for: trackID).state(of: tag)
+                TagRowView(tag: tag, state: state) {
+                    tagStore.toggle(tag: tag, inCategory: category.id, forTrack: trackID)
+                }
+                if tag != allTags.last {
+                    Divider().padding(.leading, 52)
+                }
+            }
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+        .padding(.top, 20)
+    }
+
+    var sectionHeader: some View {
+        HStack {
+            Text(category.name.uppercased())
+                .font(.caption.bold())
+                .foregroundColor(.secondary)
+                .tracking(1)
+            Spacer()
+            Button(action: onAddTag) {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus.circle")
+                    Text("Add").font(.caption)
+                }
+                .foregroundColor(.accentColor)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(Color(.tertiarySystemGroupedBackground))
+    }
+}
+
+// MARK: – Tag row  (tri-state)
+
+struct TagRowView: View {
+    let tag: String
+    let state: TagState
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: 14) {
+                stateIcon
+                    .font(.title3)
+                    .animation(.easeInOut(duration: 0.15), value: state == .none)
+
+                Text(tag)
+                    .foregroundColor(labelColor)
+                    .font(.body)
+
+                Spacer()
+
+                // Source legend pill — shown for tags originating from Rekordbox
+                if state == .rekordbox {
+                    Text("RB").font(.caption2.bold())
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(Color.green.opacity(0.12))
+                        .foregroundColor(.green.opacity(0.8))
+                        .clipShape(Capsule())
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var stateIcon: some View {
+        switch state {
+        case .none:
+            Image(systemName: "circle")
+                .foregroundColor(Color(.systemGray3))
+        case .phone:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(.green)
+        case .rekordbox:
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundColor(.green)
+        case .removedFromRekordbox:
+            Image(systemName: "circle")
+                .foregroundColor(Color(.systemGray3))
+        }
+    }
+
+    private var labelColor: Color {
+        switch state {
+        case .none:                 return .primary
+        case .phone:                return .green
+        case .rekordbox:            return .green
+        case .removedFromRekordbox: return .primary
+        }
+    }
+}

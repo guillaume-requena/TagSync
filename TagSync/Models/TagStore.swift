@@ -1,0 +1,272 @@
+import Foundation
+import Combine
+
+class TagStore: ObservableObject {
+    static let shared = TagStore()
+
+    @Published private(set) var tagMap: [String: TrackTags] = [:]
+
+    private let fileURL: URL = {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("tagsync_tags.json")
+    }()
+
+    init() { load() }
+
+    // MARK: – Read
+
+    func tags(for trackID: String) -> TrackTags { tagMap[trackID] ?? TrackTags() }
+
+    // MARK: – Tri-state toggle
+    // none → phone → none  (add/remove on phone)
+    // rekordbox → removedFromRekordbox → rekordbox  (remove/restore Rekordbox tag)
+
+    func toggle(tag: String, inCategory categoryID: String, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        switch t.state(of: tag) {
+        case .none:
+            t[categoryID].insert(tag)          // becomes .phone
+        case .phone:
+            t[categoryID].remove(tag)          // becomes .none
+        case .rekordbox:
+            // Treat like a phone tag being toggled off → fully remove it.
+            // It will come back green+RB on next Rekordbox import.
+            t[categoryID].remove(tag)
+            t.rekordboxTags.remove(tag)        // becomes .none
+        case .removedFromRekordbox:
+            // Legacy state — restore to active (shouldn't be reachable in new UI)
+            t[categoryID].insert(tag)
+        }
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
+    func setRating(_ rating: Int, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        t.rating = max(0, min(5, rating))
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
+    func setKey(_ key: String, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        t.key = key
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
+    // MARK: – Rekordbox import resolution
+    // Converts "Title|||Artist" placeholder keys → real persistent IDs.
+    // Also propagates rekordboxTags from imported entries.
+
+    func resolveImportedKeys(using tracks: [Track]) {
+        var toRemove: [String] = []
+        var toAdd:    [(String, TrackTags)] = []
+
+        for (key, importedTags) in tagMap {
+            guard key.contains("|||") else { continue }
+            let parts = key.components(separatedBy: "|||")
+            guard parts.count >= 2 else { continue }
+            let importTitle  = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
+            let importArtist = parts[1].trimmingCharacters(in: .whitespaces).lowercased()
+
+            guard let match = tracks.first(where: {
+                $0.title.lowercased()  == importTitle &&
+                $0.artist.lowercased() == importArtist
+            }) else { continue }
+
+            var merged = tagMap[match.id] ?? TrackTags()
+
+            // Use the same merge logic as load() — snapshot OLD rekordboxTags first
+            // so the "was previously removed by user" check is correct.
+            let previousRBTags = merged.rekordboxTags
+            merged.rekordboxTags = importedTags.rekordboxTags
+
+            // Purge tags Rekordbox has since removed (only RB-originated ones)
+            let droppedByRekordbox = previousRBTags.subtracting(importedTags.rekordboxTags)
+            merged.energy.subtract(droppedByRekordbox)
+            merged.style.subtract(droppedByRekordbox)
+            merged.components.subtract(droppedByRekordbox)
+            merged.situation.subtract(droppedByRekordbox)
+
+            let wasRemovedByUser: (String) -> Bool = { tag in
+                previousRBTags.contains(tag)
+                && !merged.energy.contains(tag)
+                && !merged.style.contains(tag)
+                && !merged.components.contains(tag)
+                && !merged.situation.contains(tag)
+            }
+            for tag in importedTags.energy     { if !wasRemovedByUser(tag) { merged.energy.insert(tag) } }
+            for tag in importedTags.style      { if !wasRemovedByUser(tag) { merged.style.insert(tag) } }
+            for tag in importedTags.components { if !wasRemovedByUser(tag) { merged.components.insert(tag) } }
+            for tag in importedTags.situation  { if !wasRemovedByUser(tag) { merged.situation.insert(tag) } }
+
+            if importedTags.rating > 0 && merged.rating == 0 { merged.rating = importedTags.rating }
+            if !importedTags.key.isEmpty { merged.key = importedTags.key }
+            if importedTags.bpm > 0 { merged.bpm = importedTags.bpm }
+
+            toAdd.append((match.id, merged))
+            toRemove.append(key)
+        }
+
+        guard !toRemove.isEmpty else { return }
+        for k in toRemove { tagMap.removeValue(forKey: k) }
+        for (k, v) in toAdd { tagMap[k] = v }
+        objectWillChange.send()
+        save()
+        print("[TagStore] Resolved \(toRemove.count) imported track(s) to persistent IDs")
+    }
+
+    // MARK: – Export CSV
+
+    func exportCSV(tracks: [Track]) -> String {
+        var lines = ["Title,Artist,Album,BPM,Key,LibraryRating,MyRating,Energy,Style,Components,Situation"]
+        for track in tracks {
+            let t = tags(for: track.id)
+            let row = [
+                csvEscape(track.title),
+                csvEscape(track.artist),
+                csvEscape(track.album),
+                track.bpm > 0 ? String(format: "%.2f", track.bpm) : "",
+                csvEscape(t.key),
+                track.libraryRating > 0 ? "\(track.libraryRating)" : "",
+                t.rating > 0 ? "\(t.rating)" : "",
+                csvEscape(t.energy.sorted().joined(separator: ";")),
+                csvEscape(t.style.sorted().joined(separator: ";")),
+                csvEscape(t.components.sorted().joined(separator: ";")),
+                csvEscape(t.situation.sorted().joined(separator: ";"))
+            ].joined(separator: ",")
+            lines.append(row)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    func exportTaggedCSV(tracks: [Track]) -> String {
+        exportCSV(tracks: tracks.filter { !tags(for: $0.id).isEmpty })
+    }
+
+    // MARK: – Persistence
+
+    private func save() {
+        do {
+            let data = try JSONEncoder().encode(tagMap)
+            try data.write(to: fileURL, options: .atomic)
+        } catch { print("TagStore save error: \(error)") }
+    }
+
+    private func load() {
+        if FileManager.default.fileExists(atPath: fileURL.path),
+           let data    = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode([String: TrackTags].self, from: data) {
+            tagMap = decoded
+        }
+
+        // Migration 1: clear legacy "removedFromRekordbox" state.
+        // Tags that were in rekordboxTags but absent from every category set were
+        // the old "removed" sentinel — no longer needed.
+        var migrationDirty = false
+        for (key, var tt) in tagMap {
+            let orphaned = tt.rekordboxTags.filter { tag in
+                !tt.energy.contains(tag) && !tt.style.contains(tag)
+                && !tt.components.contains(tag) && !tt.situation.contains(tag)
+            }
+            if !orphaned.isEmpty {
+                tt.rekordboxTags.subtract(orphaned)
+                tagMap[key] = tt
+                migrationDirty = true
+            }
+        }
+        if migrationDirty { save() }
+
+        // Migration 2 (one-time): purge phantom tags that crept in from old imports
+        // that parsed raw comment text (e.g. "Visit https://...") as tag values.
+        // A tag is "phantom" if it is not in the predefined list AND not in
+        // rekordboxTags (so it isn't a legitimate Rekordbox-sourced tag either).
+        let phantomCleanupKey = "tagsync_phantomCleanup_v1"
+        if !UserDefaults.standard.bool(forKey: phantomCleanupKey) {
+            let predefined = Set(TagDefinitions.shared.categories.flatMap(\.tags))
+            var phantomDirty = false
+            for (key, var tt) in tagMap {
+                let allActive = tt.energy.union(tt.style).union(tt.components).union(tt.situation)
+                let phantoms  = allActive.filter { !predefined.contains($0) && !tt.rekordboxTags.contains($0) }
+                if !phantoms.isEmpty {
+                    tt.energy.subtract(phantoms)
+                    tt.style.subtract(phantoms)
+                    tt.components.subtract(phantoms)
+                    tt.situation.subtract(phantoms)
+                    tagMap[key] = tt
+                    phantomDirty = true
+                }
+            }
+            if phantomDirty { save() }
+            UserDefaults.standard.set(true, forKey: phantomCleanupKey)
+            print("[TagStore] Phantom tag cleanup complete")
+        }
+
+        // Merge fresh Rekordbox import file if present
+        let docs      = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let importURL = docs.appendingPathComponent("tagsync_import.json")
+        guard FileManager.default.fileExists(atPath: importURL.path),
+              let importData = try? Data(contentsOf: importURL),
+              let imported   = try? JSONDecoder().decode([String: TrackTags].self, from: importData)
+        else { return }
+
+        var changed = false
+        for (key, incoming) in imported {
+            var existing = tagMap[key] ?? TrackTags()
+
+            // Snapshot OLD rekordboxTags BEFORE overwriting — needed to detect
+            // tags the user previously removed on phone (they were in rekordboxTags
+            // but absent from category sets). Using the NEW set here would falsely
+            // mark every first-time import as "previously removed".
+            let previousRBTags = existing.rekordboxTags
+
+            // Update rekordboxTags from the import
+            existing.rekordboxTags = incoming.rekordboxTags
+
+            // Tags that Rekordbox previously had but no longer has → purge from
+            // category sets so stale/phantom entries don't linger on the phone.
+            // We only purge tags that came from Rekordbox (were in previousRBTags);
+            // phone-added tags (not in previousRBTags) are never touched.
+            let droppedByRekordbox = previousRBTags.subtracting(incoming.rekordboxTags)
+            existing.energy.subtract(droppedByRekordbox)
+            existing.style.subtract(droppedByRekordbox)
+            existing.components.subtract(droppedByRekordbox)
+            existing.situation.subtract(droppedByRekordbox)
+
+            // "previously removed by user" = tag was known to come from Rekordbox
+            // (previousRBTags) AND was not in any active category set on the phone.
+            let wasRemovedByUser: (String) -> Bool = { tag in
+                previousRBTags.contains(tag)
+                && !existing.energy.contains(tag)
+                && !existing.style.contains(tag)
+                && !existing.components.contains(tag)
+                && !existing.situation.contains(tag)
+            }
+
+            // Add Rekordbox tags to category sets, respecting previous user removals
+            for tag in incoming.energy     { if !wasRemovedByUser(tag) { existing.energy.insert(tag) } }
+            for tag in incoming.style      { if !wasRemovedByUser(tag) { existing.style.insert(tag) } }
+            for tag in incoming.components { if !wasRemovedByUser(tag) { existing.components.insert(tag) } }
+            for tag in incoming.situation  { if !wasRemovedByUser(tag) { existing.situation.insert(tag) } }
+
+            if incoming.rating > 0 && existing.rating == 0 { existing.rating = incoming.rating }
+            // Key and BPM always come from Rekordbox analysis — overwrite unconditionally.
+            if !incoming.key.isEmpty { existing.key = incoming.key }
+            if incoming.bpm > 0 { existing.bpm = incoming.bpm }
+
+            tagMap[key] = existing
+            changed = true
+        }
+        if changed {
+            save()
+            try? FileManager.default.removeItem(at: importURL)
+            print("[TagStore] Merged Rekordbox import (\(imported.count) entries)")
+        }
+    }
+
+    private func csvEscape(_ s: String) -> String {
+        guard s.contains(",") || s.contains("\"") || s.contains("\n") else { return s }
+        return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+}

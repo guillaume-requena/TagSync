@@ -1,0 +1,547 @@
+import SwiftUI
+import MediaPlayer
+
+// MARK: – Artwork thumbnail
+
+struct TrackArtworkView: View {
+    let track: Track
+    var size: CGFloat = 42
+
+    @State private var image: UIImage? = nil
+
+    var body: some View {
+        Group {
+            if let img = image {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    Color.accentColor.opacity(0.12)
+                    Image(systemName: "music.note")
+                        .foregroundColor(.accentColor.opacity(0.5))
+                        .font(.system(size: size * 0.38))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.18))
+        .onAppear { loadArtwork() }
+    }
+
+    private func loadArtwork() {
+        guard image == nil else { return }
+        let s = CGSize(width: size * 2, height: size * 2)
+        DispatchQueue.global(qos: .utility).async {
+            let img = MusicLibrary.shared.artwork(for: track, size: s)
+            DispatchQueue.main.async { self.image = img }
+        }
+    }
+}
+
+// MARK: – Sort options
+
+enum TrackSortOrder: String, CaseIterable, Identifiable {
+    case title  = "Title"
+    case artist = "Artist"
+    case bpm    = "BPM"
+    case rating = "Rating"
+    var id: Self { self }
+}
+
+// MARK: – Tag filter state
+
+enum TagFilterMode: Equatable { case all, tagged, untagged }
+
+// MARK: – Tag filter button
+
+struct TagFilterButton: View {
+    @Binding var tagFilter: TagFilterMode
+    let onChanged: () -> Void
+
+    private var icon: String {
+        tagFilter == .untagged ? "tag" : "tag.fill"
+    }
+    private var color: Color {
+        switch tagFilter {
+        case .all:      return .white
+        case .tagged:   return .accentColor
+        case .untagged: return .orange
+        }
+    }
+
+    var body: some View {
+        Button {
+            switch tagFilter {
+            case .all:      tagFilter = .tagged
+            case .tagged:   tagFilter = .untagged
+            case .untagged: tagFilter = .all
+            }
+            onChanged()
+        } label: {
+            Image(systemName: icon).foregroundColor(color)
+        }
+    }
+}
+
+// MARK: – Stale-result guard (class so mutations don't trigger re-renders)
+
+private final class RecomputeVersionBox: ObservableObject {
+    var version = 0  // plain var, NOT @Published → no objectWillChange, no extra renders
+}
+
+// MARK: – Reusable track list
+
+struct TrackListContent: View {
+    let tracks: [Track]
+    let title: String
+    var showSearch:     Bool = true
+    var showSortPicker: Bool = true
+
+    // Explicit init: the synthesised one becomes private because @State properties are private.
+    init(tracks: [Track], title: String, showSearch: Bool = true, showSortPicker: Bool = true) {
+        self.tracks         = tracks
+        self.title          = title
+        self.showSearch     = showSearch
+        self.showSortPicker = showSortPicker
+    }
+
+    @ObservedObject private var tagStore = TagStore.shared
+    @ObservedObject private var player   = PlayerController.shared
+
+    @State private var searchText            = ""
+    @State private var tagFilter: TagFilterMode  = .all
+    @State private var filterKeyCompat       = false
+    @State private var filterGenres: Set<String> = []
+    @State private var showExportSheet       = false
+    @State private var sortOrder: TrackSortOrder = .title
+    @State private var cachedSorted: [Track]     = []
+    @State private var tagSheetTrack:        Track? = nil
+    @State private var playlistSheetTrack:   Track? = nil
+    // Non-publishing counter to discard stale background results.
+    // Using @StateObject (class) with a plain var — not @Published — so incrementing
+    // it never triggers a SwiftUI re-render and can't bleed into ongoing animations.
+    @StateObject private var versionBox = RecomputeVersionBox()
+    // Incremented to trigger a scroll-to-playing-track after key filter is toggled.
+    @State private var scrollTrigger = 0
+
+    // MARK: Computed helpers
+
+    var taggedCount: Int { tracks.filter { !tagStore.tags(for: $0.id).isEmpty }.count }
+
+    private var countBarLabel: String {
+        let total      = cachedSorted.count
+        let tagged     = cachedSorted.filter { !tagStore.tags(for: $0.id).isEmpty }.count
+        let isFiltered = total < tracks.count
+        switch tagFilter {
+        case .tagged:   return "\(total) tagged track\(total == 1 ? "" : "s")"
+        case .untagged: return "\(total) untagged track\(total == 1 ? "" : "s")"
+        case .all:
+            return isFiltered
+                ? "\(tagged) tagged · \(total) track\(total == 1 ? "" : "s") shown"
+                : "\(tagged) tagged · \(total) track\(total == 1 ? "" : "s")"
+        }
+    }
+
+    private var availableGenres: [String] {
+        Array(Set(tracks.map { $0.genre }.filter { !$0.isEmpty })).sorted()
+    }
+
+    private var nowPlayingCamelotKey: CamelotKey? {
+        guard !player.nowPlayingTrackID.isEmpty else { return nil }
+        return CamelotKey(tagStore.tags(for: player.nowPlayingTrackID).key)
+    }
+
+    private func keyCompatibility(for track: Track) -> CamelotKey.Compatibility {
+        guard let playingKey = nowPlayingCamelotKey else { return .none }
+        guard let trackKey   = CamelotKey(tagStore.tags(for: track.id).key) else { return .none }
+        let c = playingKey.compatibility(with: trackKey)
+        return (c == .perfect || c == .compatible) ? c : .none
+    }
+
+    // MARK: Row
+
+    @ViewBuilder
+    private func trackRow(_ track: Track) -> some View {
+        TrackRowView(
+            track: track,
+            queue: cachedSorted,
+            tags: tagStore.tags(for: track.id),
+            isCurrentTrack: player.isActive && player.nowPlayingTrackID == track.id,
+            isPlaying: player.isPlaying,
+            keyCompatibility: keyCompatibility(for: track),
+            onTagTap: { tagSheetTrack = track }
+        )
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button { PlayerController.shared.addToUpNext(track) } label: {
+                Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            .tint(.orange)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button { playlistSheetTrack = track } label: {
+                Label("Playlist", systemImage: "music.note.list")
+            }
+            .tint(.purple)
+        }
+        .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+    }
+
+    // MARK: Body
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            List(cachedSorted) { track in
+                trackRow(track)
+            }
+            .listStyle(.plain)
+            .if(showSearch) { $0.searchable(text: $searchText, prompt: "Title or artist") }
+            .onChange(of: scrollTrigger) { _ in
+                // Defer by one run-loop so the List finishes laying out the new
+                // filtered data before we ask it to scroll — otherwise it scrolls
+                // based on the old layout and the item ends up at the top.
+                DispatchQueue.main.async {
+                    proxy.scrollTo(player.nowPlayingTrackID, anchor: .center)
+                }
+            }
+        }
+        .navigationTitle(title)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                HStack(spacing: 12) {
+                    LibraryWarningButton()
+                    TagFilterButton(tagFilter: $tagFilter, onChanged: { recompute() })
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HStack(spacing: 14) {
+                    if player.isActive, let key = nowPlayingCamelotKey {
+                        Button {
+                            filterKeyCompat.toggle()
+                            recompute(thenScroll: true)
+                        } label: {
+                            Text(key.display)
+                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .padding(.horizontal, 6).padding(.vertical, 3)
+                                .background(filterKeyCompat ? Color.green : Color(.systemGray5))
+                                .foregroundColor(filterKeyCompat ? .black : .primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
+                                // Kill ALL inherited animations on this label so the toolbar
+                                // rebuild during Menu dismiss never re-animates the color
+                                // from its default (gray) back to the current (green).
+                                .animation(nil, value: filterKeyCompat)
+                        }
+                    }
+                    if showSortPicker && !availableGenres.isEmpty {
+                        GenreFilterButton(
+                            genres: availableGenres,
+                            selected: $filterGenres,
+                            onChanged: { recompute() }
+                        )
+                    }
+                    if showSortPicker {
+                        Menu {
+                            Picker("Sort by", selection: $sortOrder) {
+                                ForEach(TrackSortOrder.allCases) { order in
+                                    Label(order.rawValue, systemImage: sortIcon(for: order)).tag(order)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.arrow.down")
+                        }
+                    }
+                    Button { showExportSheet = true } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showExportSheet) { ExportView(tracks: tracks) }
+        .sheet(item: $tagSheetTrack)      { track in NavigationView { TrackTagView(track: track) } }
+        .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if player.isActive { MiniPlayerView() }
+                Text(countBarLabel)
+                    .font(.caption).foregroundColor(.secondary)
+                    .padding(.vertical, 6).frame(maxWidth: .infinity)
+                    .background(.ultraThinMaterial)
+            }
+        }
+        .onAppear        { recompute(thenScroll: true) }
+        .onChange(of: tracks.count)    { _ in recompute() }
+        .onChange(of: searchText)      { _ in recompute() }
+        .onChange(of: sortOrder)       { _ in recompute(thenScroll: true) }
+        .onChange(of: player.isActive) { active in
+            if !active && filterKeyCompat { filterKeyCompat = false; recompute() }
+        }
+    }
+
+    // MARK: – Filter + sort (background thread)
+
+    private func recompute(thenScroll: Bool = false) {
+        let currentTracks     = tracks
+        let currentTagFilter  = tagFilter
+        let currentKeyCompat  = filterKeyCompat
+        let currentPlayingKey = nowPlayingCamelotKey
+        let currentGenres     = filterGenres
+        let currentSearch     = searchText
+        let currentSort       = sortOrder
+        let currentPlayingID  = player.nowPlayingTrackID
+        let isActive          = player.isActive
+        let ts                = tagStore
+
+        versionBox.version += 1
+        let version = versionBox.version
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var taggedIDs    = Set<String>()
+            var trackKeys    = [String: String]()
+            var trackBPMs    = [String: Double]()
+            var trackRatings = [String: Int]()
+            for t in currentTracks {
+                let tags = ts.tags(for: t.id)
+                if !tags.isEmpty { taggedIDs.insert(t.id) }
+                trackKeys[t.id]    = tags.key
+                trackBPMs[t.id]    = t.bpm > 0 ? t.bpm : tags.bpm
+                trackRatings[t.id] = tags.rating > 0 ? tags.rating : t.libraryRating
+            }
+
+            var result = currentTracks
+
+            switch currentTagFilter {
+            case .all:      break
+            case .tagged:   result = result.filter {  taggedIDs.contains($0.id) }
+            case .untagged: result = result.filter { !taggedIDs.contains($0.id) }
+            }
+
+            if currentKeyCompat, let pk = currentPlayingKey {
+                result = result.filter {
+                    guard let k = CamelotKey(trackKeys[$0.id] ?? "") else { return false }
+                    let c = pk.compatibility(with: k)
+                    return c == .perfect || c == .compatible
+                }
+            }
+
+            if !currentGenres.isEmpty {
+                result = result.filter { currentGenres.contains($0.genre) }
+            }
+
+            if !currentSearch.isEmpty {
+                result = result.filter {
+                    $0.title.localizedCaseInsensitiveContains(currentSearch) ||
+                    $0.artist.localizedCaseInsensitiveContains(currentSearch)
+                }
+            }
+
+            switch currentSort {
+            case .title:
+                result.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            case .artist:
+                result.sort { $0.artist.localizedCaseInsensitiveCompare($1.artist) == .orderedAscending }
+            case .bpm:
+                result.sort {
+                    let b0 = trackBPMs[$0.id] ?? 0, b1 = trackBPMs[$1.id] ?? 0
+                    guard b0 > 0 else { return false }
+                    guard b1 > 0 else { return true }
+                    return b0 < b1
+                }
+            case .rating:
+                result.sort { (trackRatings[$0.id] ?? 0) > (trackRatings[$1.id] ?? 0) }
+            }
+
+            let shouldScroll = thenScroll && isActive &&
+                result.contains(where: { $0.id == currentPlayingID })
+
+            DispatchQueue.main.async {
+                guard self.versionBox.version == version else { return }
+                // withAnimation(.none) overrides any inherited animation context
+                // (e.g. the Menu dismiss spring) so the toolbar — including the key
+                // filter button — doesn't get caught in an unexpected re-animation.
+                withAnimation(.none) {
+                    self.cachedSorted = result
+                }
+                if shouldScroll { self.scrollTrigger += 1 }
+            }
+        }
+    }
+
+    private func sortIcon(for order: TrackSortOrder) -> String {
+        switch order {
+        case .title:  return "textformat"
+        case .artist: return "person"
+        case .bpm:    return "metronome"
+        case .rating: return "star"
+        }
+    }
+}
+
+// MARK: – Genre filter button
+
+struct GenreFilterButton: View {
+    let genres: [String]
+    @Binding var selected: Set<String>
+    let onChanged: () -> Void
+    @State private var showPopover = false
+
+    var body: some View {
+        Button { showPopover = true } label: {
+            Image(systemName: selected.isEmpty
+                  ? "line.3.horizontal.decrease.circle"
+                  : "line.3.horizontal.decrease.circle.fill")
+                .foregroundColor(selected.isEmpty ? .primary : .accentColor)
+        }
+        .popover(isPresented: $showPopover) {
+            GenreFilterSheet(genres: genres, selected: $selected, onChanged: onChanged)
+        }
+    }
+}
+
+// MARK: – Genre filter popover
+
+struct GenreFilterSheet: View {
+    let genres: [String]
+    @Binding var selected: Set<String>
+    let onChanged: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Genres").font(.headline)
+                Spacer()
+                if !selected.isEmpty {
+                    Button("Reset") { selected.removeAll(); onChanged() }
+                        .font(.subheadline).foregroundColor(.accentColor)
+                }
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(genres, id: \.self) { genre in
+                        Button {
+                            if selected.contains(genre) { selected.remove(genre) }
+                            else                        { selected.insert(genre) }
+                            onChanged()
+                        } label: {
+                            HStack {
+                                Text(genre).foregroundColor(.primary)
+                                Spacer()
+                                if selected.contains(genre) {
+                                    Image(systemName: "checkmark")
+                                        .foregroundColor(.accentColor)
+                                        .font(.system(size: 14, weight: .semibold))
+                                }
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 11)
+                        }
+                        Divider().padding(.leading, 16)
+                    }
+                }
+            }
+        }
+        .frame(width: 260)
+        .frame(maxHeight: 380)
+        .presentationCompactAdaptation(.popover)
+    }
+}
+
+// MARK: – All Tracks tab root
+
+struct TrackListView: View {
+    @ObservedObject private var library = MusicLibrary.shared
+
+    var body: some View {
+        NavigationView {
+            Group {
+                switch library.authStatus {
+                case .notDetermined:       permissionView
+                case .denied, .restricted: deniedView
+                case .authorized:
+                    if library.isLoading { ProgressView("Loading library…") }
+                    else                 { TrackListContent(tracks: library.tracks, title: "All Tracks") }
+                @unknown default:          EmptyView()
+                }
+            }
+        }
+        .onAppear { library.checkAndLoad() }
+    }
+
+    var permissionView: some View {
+        VStack(spacing: 24) {
+            Image(systemName: "music.note.list").font(.system(size: 64)).foregroundColor(.accentColor)
+            Text("TagSync needs access to your music library.")
+                .multilineTextAlignment(.center).foregroundColor(.secondary).padding(.horizontal)
+            Button("Grant Access") { library.requestAccess() }.buttonStyle(.borderedProminent)
+        }.padding()
+    }
+
+    var deniedView: some View {
+        VStack(spacing: 24) {
+            Image(systemName: "lock.slash").font(.system(size: 64)).foregroundColor(.orange)
+            Text("Music library access denied.\nSettings > Privacy > Media & Apple Music.")
+                .multilineTextAlignment(.center).foregroundColor(.secondary).padding(.horizontal)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }.buttonStyle(.borderedProminent)
+        }.padding()
+    }
+}
+
+// MARK: – Library warning button
+
+struct LibraryWarningButton: View {
+    @ObservedObject private var library = MusicLibrary.shared
+    @State private var showSheet = false
+
+    var body: some View {
+        if !library.warnings.isEmpty {
+            Button { showSheet = true } label: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+            }
+            .sheet(isPresented: $showSheet) { LibraryWarningSheet() }
+        }
+    }
+}
+
+struct LibraryWarningSheet: View {
+    @ObservedObject private var library = MusicLibrary.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            List(library.warnings) { warning in
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: warning.iconName)
+                        .foregroundColor(.orange).font(.title3).frame(width: 28)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(warning.headline).font(.body)
+                        Text(warning.detail).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .listStyle(.plain)
+            .navigationTitle("\(library.warnings.count) Warning\(library.warnings.count == 1 ? "" : "s")")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: – View modifier helper
+
+extension View {
+    @ViewBuilder
+    func `if`<Content: View>(_ condition: Bool, transform: (Self) -> Content) -> some View {
+        if condition { transform(self) } else { self }
+    }
+}
