@@ -125,6 +125,13 @@ struct TrackListContent: View {
     // Incremented to trigger a scroll-to-playing-track after key filter is toggled.
     @State private var scrollTrigger = 0
 
+    // BPM decade indicator shown while crossing a decade boundary
+    @State private var bpmLabel:           String            = ""
+    @State private var bpmLabelVisible:    Bool              = false
+    @State private var bpmTrackingEnabled: Bool              = false
+    @State private var bpmHideWork:        DispatchWorkItem? = nil
+    @State private var lastShownDecade:    Int               = -1
+
     // MARK: Computed helpers
 
     var taggedCount: Int { tracks.filter { !tagStore.tags(for: $0.id).isEmpty }.count }
@@ -185,6 +192,15 @@ struct TrackListContent: View {
             .tint(.purple)
         }
         .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
+        .onAppear {
+            guard bpmTrackingEnabled, sortOrder == .bpm else { return }
+            let bpm = track.bpm > 0 ? track.bpm : tagStore.tags(for: track.id).bpm
+            guard bpm > 0 else { return }
+            let decade = (Int(bpm) / 10) * 10
+            guard decade != lastShownDecade else { return }  // only on boundary crossing
+            lastShownDecade = decade
+            showBPMLabel("\(decade) BPM")
+        }
     }
 
     // MARK: Body
@@ -204,6 +220,20 @@ struct TrackListContent: View {
                     proxy.scrollTo(player.nowPlayingTrackID, anchor: .center)
                 }
             }
+            // BPM decade label — floats in the centre while scrolling
+            .overlay {
+                if bpmLabelVisible {
+                    Text(bpmLabel)
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 22).padding(.vertical, 12)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 2)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: bpmLabelVisible)
         }
         .navigationTitle(title)
         .toolbar {
@@ -362,8 +392,30 @@ struct TrackListContent: View {
                     self.cachedSorted = result
                 }
                 if shouldScroll { self.scrollTrigger += 1 }
+                // Disable tracking briefly so the initial layout / auto-scroll
+                // doesn't accidentally trigger the BPM indicator.
+                self.bpmTrackingEnabled = false
+                self.lastShownDecade = -1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                    self.bpmTrackingEnabled = true
+                }
             }
         }
+    }
+
+    private func showBPMLabel(_ label: String) {
+        bpmHideWork?.cancel()
+        // Update text immediately — no fade flicker when crossing a decade boundary.
+        // Only animate the fade-in when the pill wasn't already showing.
+        bpmLabel = label
+        if !bpmLabelVisible {
+            withAnimation(.easeInOut(duration: 0.18)) { bpmLabelVisible = true }
+        }
+        let work = DispatchWorkItem {
+            withAnimation(.easeInOut(duration: 0.3)) { bpmLabelVisible = false }
+        }
+        bpmHideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
 
     private func sortIcon(for order: TrackSortOrder) -> String {
