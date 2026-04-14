@@ -195,6 +195,7 @@ struct TagSectionView: View {
     let onAddTag: () -> Void
 
     @ObservedObject private var tagStore = TagStore.shared
+    @ObservedObject private var tagDefs  = TagDefinitions.shared
 
     /// All tags to display: predefined list + any Rekordbox tags that belong
     /// All tags to display: predefined list + any phone-active or rekordbox tags
@@ -221,8 +222,10 @@ struct TagSectionView: View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader
             ForEach(allTags, id: \.self) { tag in
-                let state = tagStore.tags(for: trackID).state(of: tag)
-                TagRowView(tag: tag, state: state) {
+                let state    = tagStore.tags(for: trackID).state(of: tag)
+                let isCustom = tagDefs.isCustom(tag, inCategoryID: category.id)
+                TagRowView(tag: tag, state: state, isCustom: isCustom,
+                           onDelete: isCustom ? { tagDefs.removeCustomTag(tag, fromCategoryID: category.id) } : nil) {
                     tagStore.toggle(tag: tag, inCategory: category.id, forTrack: trackID)
                 }
                 if tag != allTags.last {
@@ -262,22 +265,44 @@ struct TagSectionView: View {
 struct TagRowView: View {
     let tag: String
     let state: TagState
+    var isCustom: Bool = false
+    var onDelete: (() -> Void)? = nil
     let onToggle: () -> Void
 
+    @State private var showDelete = false
+
     var body: some View {
-        Button(action: onToggle) {
-            HStack(spacing: 14) {
-                stateIcon
+        HStack(spacing: 14) {
+            stateIcon
+                .font(.title3)
+                .animation(.easeInOut(duration: 0.15), value: state == .none)
+
+            Text(tag)
+                .foregroundColor(labelColor)
+                .font(.body)
+                .onTapGesture {
+                    showDelete = false
+                    onToggle()
+                }
+
+            Spacer()
+
+            if showDelete, let onDelete {
+                Image(systemName: "minus.circle.fill")
+                    .foregroundColor(.red)
                     .font(.title3)
-                    .animation(.easeInOut(duration: 0.15), value: state == .none)
-
-                Text(tag)
-                    .foregroundColor(labelColor)
-                    .font(.body)
-
-                Spacer()
-
-                // Source legend pill — shown for tags originating from Rekordbox
+                    .transition(.scale.combined(with: .opacity))
+                    .onTapGesture {
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        onDelete()
+                        showDelete = false
+                    }
+            } else {
+                if isCustom {
+                    Text("iPhone only")
+                        .font(.caption2)
+                        .foregroundColor(.secondary.opacity(0.7))
+                }
                 if state == .rekordbox {
                     Text("RB").font(.caption2.bold())
                         .padding(.horizontal, 5).padding(.vertical, 2)
@@ -286,11 +311,15 @@ struct TagRowView: View {
                         .clipShape(Capsule())
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .contentShape(Rectangle())
+        .background(showDelete ? Color.red.opacity(0.08) : Color.clear)
+        .onLongPressGesture(minimumDuration: 0.4) {
+            guard isCustom else { return }
+            withAnimation(.spring(response: 0.3)) { showDelete.toggle() }
+        }
     }
 
     @ViewBuilder

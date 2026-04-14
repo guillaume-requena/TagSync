@@ -48,6 +48,15 @@ class TagStore: ObservableObject {
         save()
     }
 
+    func removeTagFromAllTracks(_ tag: String, categoryID: String) {
+        for (id, _) in tagMap {
+            var t = tagMap[id]!
+            t[categoryID].remove(tag)
+            tagMap[id] = t.hasPersistableData ? t : nil
+        }
+        save()
+    }
+
     func setKey(_ key: String, forTrack trackID: String) {
         var t = tags(for: trackID)
         t.key = key

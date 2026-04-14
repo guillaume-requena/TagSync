@@ -114,7 +114,7 @@ struct TrackListContent: View {
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
     @State private var showExportSheet       = false
-    @State private var sortOrder: TrackSortOrder = .title
+    @State private var sortOrder: TrackSortOrder = .bpm
     @State private var cachedSorted: [Track]     = []
     @State private var tagSheetTrack:        Track? = nil
     @State private var playlistSheetTrack:   Track? = nil

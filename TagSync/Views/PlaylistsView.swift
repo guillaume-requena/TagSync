@@ -267,7 +267,7 @@ struct PlaylistDetailContent: View {
     @State private var tagFilter: TagFilterMode     = .all
     @State private var filterKeyCompat              = false
     @State private var filterGenres: Set<String>    = []
-    @State private var sortOrder: TrackSortOrder    = .title
+    @State private var sortOrder: TrackSortOrder    = .bpm
     @State private var searchText                   = ""
     @State private var cachedFiltered: [Track]      = []
     @State private var tagSheetTrack: Track?        = nil
