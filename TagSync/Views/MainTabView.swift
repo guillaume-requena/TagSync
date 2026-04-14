@@ -22,8 +22,6 @@ struct MainTabView: View {
                 .tabItem { Label("Playlists", systemImage: "list.bullet.rectangle.portrait") }
                 .tag(3)
         }
-        // ✅ fullScreenCover lives here at the root — avoids "presentation in progress"
-        // conflicts that occurred when it was inside MiniPlayerView inside a sheet.
         .fullScreenCover(isPresented: $player.showNowPlaying) {
             NowPlayingView()
         }
