@@ -114,6 +114,7 @@ struct TrackListContent: View {
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
     @State private var showExportSheet       = false
+    @State private var showChangesSheet      = false
     @State private var sortOrder: TrackSortOrder = .bpm
     @State private var cachedSorted: [Track]     = []
     @State private var tagSheetTrack:        Track? = nil
@@ -280,12 +281,16 @@ struct TrackListContent: View {
                             Image(systemName: "arrow.up.arrow.down")
                         }
                     }
+                    Button { showChangesSheet = true } label: {
+                        Image(systemName: "list.bullet.clipboard")
+                    }
                     Button { showExportSheet = true } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
                 }
             }
         }
+        .sheet(isPresented: $showChangesSheet) { ChangesView() }
         .sheet(isPresented: $showExportSheet) { ExportView(tracks: tracks) }
         .sheet(item: $tagSheetTrack)      { track in NavigationView { TrackTagView(track: track) } }
         .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }

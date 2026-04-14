@@ -8,12 +8,15 @@ struct TrackTagView: View {
 
     @State private var addingToCategoryID: String? = nil
     @State private var newTagName = ""
+    @State private var isEditingGenre = false
+    @State private var editedGenre = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 trackHeader
                 ratingSection
+                genreSection
                 ForEach(tagDefs.categories) { category in
                     TagSectionView(
                         category: category,
@@ -67,8 +70,11 @@ struct TrackTagView: View {
             }
             // Metadata chips row: genre · bpm · key
             HStack(spacing: 6) {
-                if !track.genre.isEmpty {
-                    metaChip(track.genre, icon: "guitars")
+                if !track.genre.isEmpty || !tagStore.tags(for: track.id).genreOverride.isEmpty {
+                    let displayGenre = tagStore.tags(for: track.id).genreOverride.isEmpty
+                        ? track.genre
+                        : tagStore.tags(for: track.id).genreOverride
+                    metaChip(displayGenre, icon: "guitars")
                 }
                 let bpm = track.bpm > 0 ? track.bpm : tagStore.tags(for: track.id).bpm
                 if bpm > 0 {
@@ -153,6 +159,90 @@ struct TrackTagView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+        .padding(.top, 20)
+    }
+    // MARK: – Genre section
+
+    var genreSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Section header
+            HStack {
+                Text("GENRE")
+                    .font(.caption.bold())
+                    .foregroundColor(.secondary)
+                    .tracking(1)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemGroupedBackground))
+
+            VStack(spacing: 0) {
+                let override = tagStore.tags(for: track.id).genreOverride
+                let effectiveGenre = override.isEmpty ? track.genre : override
+
+                if isEditingGenre {
+                    HStack {
+                        TextField("Genre", text: $editedGenre)
+                            .textFieldStyle(.roundedBorder)
+                        Button("Save") {
+                            tagStore.setGenreOverride(editedGenre, forTrack: track.id)
+                            isEditingGenre = false
+                        }
+                        .font(.body.bold())
+                        .foregroundColor(.accentColor)
+                        Button("Cancel") {
+                            isEditingGenre = false
+                        }
+                        .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                } else {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(effectiveGenre.isEmpty ? "—" : effectiveGenre)
+                                .font(.body)
+                                .foregroundColor(override.isEmpty ? .primary : .accentColor)
+                            if !override.isEmpty {
+                                Text("override")
+                                    .font(.caption2)
+                                    .foregroundColor(.accentColor.opacity(0.7))
+                            }
+                        }
+                        Spacer()
+                        Button {
+                            editedGenre = override.isEmpty ? track.genre : override
+                            isEditingGenre = true
+                        } label: {
+                            Image(systemName: "pencil")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+
+                    if !override.isEmpty {
+                        Divider().padding(.leading, 16)
+                        Button {
+                            tagStore.setGenreOverride("", forTrack: track.id)
+                        } label: {
+                            HStack {
+                                Text("Reset to original")
+                                    .font(.body)
+                                    .foregroundColor(.red)
+                                Spacer()
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
                 }
             }
             .background(Color(.secondarySystemGroupedBackground))

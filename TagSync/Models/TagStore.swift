@@ -64,6 +64,13 @@ class TagStore: ObservableObject {
         save()
     }
 
+    func setGenreOverride(_ genre: String, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        t.genreOverride = genre.trimmingCharacters(in: .whitespaces)
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
     // MARK: – Rekordbox import resolution
     // Converts "Title|||Artist" placeholder keys → real persistent IDs.
     // Also propagates rekordboxTags from imported entries.

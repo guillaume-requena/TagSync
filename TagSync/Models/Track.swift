@@ -39,6 +39,7 @@ struct TrackTags: Codable {
     /// A tag is "rekordbox" if it's here AND in a category set.
     /// A tag is "removedFromRekordbox" if it's here but NOT in any category set.
     var rekordboxTags: Set<String> = []
+    var genreOverride: String = ""
 
     // MARK: Helpers
 
@@ -64,6 +65,7 @@ struct TrackTags: Codable {
     var hasPersistableData: Bool {
         !energy.isEmpty || !style.isEmpty || !components.isEmpty || !situation.isEmpty
         || rating > 0 || !key.isEmpty || bpm > 0 || !rekordboxTags.isEmpty
+        || !genreOverride.isEmpty
     }
 
     var totalCount: Int {
@@ -96,11 +98,12 @@ struct TrackTags: Codable {
     init(energy: Set<String> = [], style: Set<String> = [],
          components: Set<String> = [], situation: Set<String> = [],
          rating: Int = 0, key: String = "", bpm: Double = 0,
-         rekordboxTags: Set<String> = []) {
+         rekordboxTags: Set<String> = [], genreOverride: String = "") {
         self.energy = energy; self.style = style
         self.components = components; self.situation = situation
         self.rating = rating; self.key = key; self.bpm = bpm
         self.rekordboxTags = rekordboxTags
+        self.genreOverride = genreOverride
     }
 
     init(from decoder: Decoder) throws {
@@ -113,9 +116,10 @@ struct TrackTags: Codable {
         key           = (try? c.decodeIfPresent(String.self,      forKey: .key))           ?? ""
         bpm           = (try? c.decodeIfPresent(Double.self,      forKey: .bpm))           ?? 0
         rekordboxTags = (try? c.decodeIfPresent(Set<String>.self, forKey: .rekordboxTags)) ?? []
+        genreOverride = (try? c.decodeIfPresent(String.self,      forKey: .genreOverride)) ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
-        case energy, style, components, situation, rating, key, bpm, rekordboxTags
+        case energy, style, components, situation, rating, key, bpm, rekordboxTags, genreOverride
     }
 }
