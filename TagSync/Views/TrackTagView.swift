@@ -8,8 +8,7 @@ struct TrackTagView: View {
 
     @State private var addingToCategoryID: String? = nil
     @State private var newTagName = ""
-    @State private var isEditingGenre = false
-    @State private var editedGenre = ""
+    @State private var showGenrePicker = false
 
     var body: some View {
         ScrollView {
@@ -170,7 +169,11 @@ struct TrackTagView: View {
     // MARK: – Genre section
 
     var genreSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let override = tagStore.tags(for: track.id).genreOverride
+        let effectiveGenre = override.isEmpty ? track.genre : override
+        let genres = MusicLibrary.shared.genreNames
+
+        return VStack(alignment: .leading, spacing: 0) {
             // Section header
             HStack {
                 Text("GENRE")
@@ -184,27 +187,10 @@ struct TrackTagView: View {
             .background(Color(.tertiarySystemGroupedBackground))
 
             VStack(spacing: 0) {
-                let override = tagStore.tags(for: track.id).genreOverride
-                let effectiveGenre = override.isEmpty ? track.genre : override
-
-                if isEditingGenre {
-                    HStack {
-                        TextField("Genre", text: $editedGenre)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Save") {
-                            tagStore.setGenreOverride(editedGenre, forTrack: track.id)
-                            isEditingGenre = false
-                        }
-                        .font(.body.bold())
-                        .foregroundColor(.accentColor)
-                        Button("Cancel") {
-                            isEditingGenre = false
-                        }
-                        .foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                } else {
+                // Current genre row — tap to open picker
+                Button {
+                    showGenrePicker = true
+                } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(effectiveGenre.isEmpty ? "—" : effectiveGenre)
@@ -217,32 +203,29 @@ struct TrackTagView: View {
                             }
                         }
                         Spacer()
-                        Button {
-                            editedGenre = override.isEmpty ? track.genre : override
-                            isEditingGenre = true
-                        } label: {
-                            Image(systemName: "pencil")
-                                .foregroundColor(.accentColor)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption)
+                            .foregroundColor(.accentColor)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                // Reset row — only when an override is active
+                if !override.isEmpty {
+                    Divider().padding(.leading, 16)
+                    Button {
+                        tagStore.setGenreOverride("", forTrack: track.id)
+                    } label: {
+                        HStack {
+                            Text("Reset to original (\(track.genre))")
+                                .font(.body)
+                                .foregroundColor(.red)
+                            Spacer()
                         }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
-
-                    if !override.isEmpty {
-                        Divider().padding(.leading, 16)
-                        Button {
-                            tagStore.setGenreOverride("", forTrack: track.id)
-                        } label: {
-                            HStack {
-                                Text("Reset to original")
-                                    .font(.body)
-                                    .foregroundColor(.red)
-                                Spacer()
-                            }
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                    }
                 }
             }
             .background(Color(.secondarySystemGroupedBackground))
@@ -250,6 +233,66 @@ struct TrackTagView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal)
         .padding(.top, 20)
+        .sheet(isPresented: $showGenrePicker) {
+            GenrePickerSheet(
+                genres: genres,
+                current: effectiveGenre,
+                original: track.genre
+            ) { selected in
+                tagStore.setGenreOverride(selected == track.genre ? "" : selected, forTrack: track.id)
+            }
+        }
+    }
+}
+
+// MARK: – Genre picker sheet
+
+struct GenrePickerSheet: View {
+    let genres: [String]
+    let current: String
+    let original: String
+    let onSelect: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+
+    private var filtered: [String] {
+        search.isEmpty ? genres : genres.filter { $0.localizedCaseInsensitiveContains(search) }
+    }
+
+    var body: some View {
+        NavigationView {
+            List(filtered, id: \.self) { genre in
+                Button {
+                    onSelect(genre)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(genre)
+                            .foregroundColor(.primary)
+                        Spacer()
+                        if genre == current {
+                            Image(systemName: "checkmark")
+                                .foregroundColor(.accentColor)
+                                .font(.system(size: 14, weight: .semibold))
+                        }
+                        if genre == original && genre != current {
+                            Text("original")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: "Search genres")
+            .navigationTitle("Select Genre")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }
 
