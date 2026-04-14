@@ -30,6 +30,7 @@
 		A022 /* PlaylistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B022 /* PlaylistStore.swift */; };
 		A023 /* PlaylistSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B023 /* PlaylistSelectorSheet.swift */; };
 		A024 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B024 /* PlaylistsView.swift */; };
+		A025 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B025 /* ChangesView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -57,6 +58,7 @@
 		B017 /* ArtistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistListView.swift; sourceTree = "<group>"; };
 		B018 /* GenreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenreListView.swift; sourceTree = "<group>"; };
 		B019 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
+		B025 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
 		PROD /* TagSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -130,6 +132,7 @@
 				B019 /* NowPlayingView.swift */,
 				B023 /* PlaylistSelectorSheet.swift */,
 				B024 /* PlaylistsView.swift */,
+				B025 /* ChangesView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -233,6 +236,7 @@
 				A022 /* PlaylistStore.swift in Sources */,
 				A023 /* PlaylistSelectorSheet.swift in Sources */,
 				A024 /* PlaylistsView.swift in Sources */,
+				A025 /* ChangesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
