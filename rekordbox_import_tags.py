@@ -8,7 +8,7 @@ Reads your Rekordbox XML library and produces TWO files:
   tagsync_playlists_import.json — your Rekordbox playlists
 
 Usage:
-    python3 rekordbox_import_tags.py --xml ~/Music/rekordbox/rekordbox.xml
+    python3 rekordbox_import_tags.py --xml data/rekordbox.xml
 
 How to export your Rekordbox XML:
     Rekordbox > Preferences > Advanced > rekordbox xml > set export path, click Export
@@ -209,10 +209,10 @@ def main() -> None:
     )
     parser.add_argument("--xml", required=True,
                         help="Path to rekordbox.xml")
-    parser.add_argument("--out", default="tagsync_import.json",
-                        help="Output tags JSON (default: tagsync_import.json)")
-    parser.add_argument("--playlists-out", default="tagsync_playlists_import.json",
-                        help="Output playlists JSON (default: tagsync_playlists_import.json)")
+    parser.add_argument("--out", default=None,
+                        help="Output tags JSON (default: data/tagsync_import.json)")
+    parser.add_argument("--playlists-out", default=None,
+                        help="Output playlists JSON (default: data/tagsync_playlists_import.json)")
     parser.add_argument("--debug", action="store_true",
                         help="Print details about each track's XML fields")
     args = parser.parse_args()
@@ -220,6 +220,14 @@ def main() -> None:
     xml_path = Path(args.xml)
     if not xml_path.exists():
         sys.exit(f"[Error] File not found: {xml_path}")
+
+    # Default output into data/ next to the script
+    script_dir = Path(__file__).parent
+    data_dir   = script_dir / "data"
+    data_dir.mkdir(exist_ok=True)
+
+    out_path = Path(args.out) if args.out else data_dir / "tagsync_import.json"
+    pl_path  = Path(args.playlists_out) if args.playlists_out else data_dir / "tagsync_playlists_import.json"
 
     tree = ET.parse(xml_path)
     root = tree.getroot()
@@ -310,7 +318,6 @@ def main() -> None:
         exported_count += 1
 
     # ── Write track metadata ──────────────────────────────────────────────────
-    out_path = Path(args.out)
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2, ensure_ascii=False)
 
@@ -318,7 +325,6 @@ def main() -> None:
 
     # ── Extract and write playlists ───────────────────────────────────────────
     playlists = extract_playlists(root, track_by_id, debug=args.debug)
-    pl_path = Path(args.playlists_out)
     with open(pl_path, "w", encoding="utf-8") as f:
         json.dump(playlists, f, indent=2, ensure_ascii=False)
 

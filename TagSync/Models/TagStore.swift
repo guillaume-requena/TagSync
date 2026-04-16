@@ -21,6 +21,23 @@ class TagStore: ObservableObject {
     // none → phone → none  (add/remove on phone)
     // rekordbox → removedFromRekordbox → rekordbox  (remove/restore Rekordbox tag)
 
+    /// Single-select variant: clears all other tags in the category before selecting.
+    /// Tapping the already-selected tag deselects it.
+    func toggleExclusive(tag: String, inCategory categoryID: String, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        if t[categoryID].contains(tag) {
+            // Tap the active tag → deselect
+            t[categoryID].remove(tag)
+            t.rekordboxTags.remove(tag)
+        } else {
+            // Clear all current selections in this category, then select the new tag
+            for existing in t[categoryID] { t.rekordboxTags.remove(existing) }
+            t[categoryID] = [tag]
+        }
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
     func toggle(tag: String, inCategory categoryID: String, forTrack trackID: String) {
         var t = tags(for: trackID)
         switch t.state(of: tag) {

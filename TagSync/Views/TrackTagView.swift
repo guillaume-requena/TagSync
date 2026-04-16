@@ -359,7 +359,11 @@ struct TagSectionView: View {
                 let isCustom = tagDefs.isCustom(tag, inCategoryID: category.id)
                 TagRowView(tag: tag, state: state, isCustom: isCustom,
                            onDelete: isCustom ? { tagDefs.removeCustomTag(tag, fromCategoryID: category.id) } : nil) {
-                    tagStore.toggle(tag: tag, inCategory: category.id, forTrack: trackID)
+                    if category.id == "energy" {
+                        tagStore.toggleExclusive(tag: tag, inCategory: category.id, forTrack: trackID)
+                    } else {
+                        tagStore.toggle(tag: tag, inCategory: category.id, forTrack: trackID)
+                    }
                 }
                 if tag != allTags.last {
                     Divider().padding(.leading, 52)
@@ -413,10 +417,6 @@ struct TagRowView: View {
             Text(tag)
                 .foregroundColor(labelColor)
                 .font(.body)
-                .onTapGesture {
-                    showDelete = false
-                    onToggle()
-                }
 
             Spacer()
 
@@ -449,6 +449,10 @@ struct TagRowView: View {
         .padding(.vertical, 13)
         .contentShape(Rectangle())
         .background(showDelete ? Color.red.opacity(0.08) : Color.clear)
+        .onTapGesture {
+            showDelete = false
+            onToggle()
+        }
         .onLongPressGesture(minimumDuration: 0.4) {
             guard isCustom else { return }
             withAnimation(.spring(response: 0.3)) { showDelete.toggle() }

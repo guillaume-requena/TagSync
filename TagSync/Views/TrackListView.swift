@@ -113,6 +113,7 @@ struct TrackListContent: View {
     @State private var tagFilter: TagFilterMode  = .all
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
+    @State private var filterTags:   Set<String> = []
     @State private var showExportSheet       = false
     @State private var showChangesSheet      = false
     @State private var sortOrder: TrackSortOrder = .bpm
@@ -263,6 +264,10 @@ struct TrackListContent: View {
                                 .animation(nil, value: filterKeyCompat)
                         }
                     }
+                    TagMultiFilterButton(
+                        selected: $filterTags,
+                        onChanged: { recompute() }
+                    )
                     if showSortPicker && !availableGenres.isEmpty {
                         GenreFilterButton(
                             genres: availableGenres,
@@ -320,6 +325,7 @@ struct TrackListContent: View {
         let currentKeyCompat  = filterKeyCompat
         let currentPlayingKey = nowPlayingCamelotKey
         let currentGenres     = filterGenres
+        let currentFilterTags = filterTags
         let currentSearch     = searchText
         let currentSort       = sortOrder
         let currentPlayingID  = player.nowPlayingTrackID
@@ -360,6 +366,14 @@ struct TrackListContent: View {
 
             if !currentGenres.isEmpty {
                 result = result.filter { currentGenres.contains($0.genre) }
+            }
+
+            if !currentFilterTags.isEmpty {
+                result = result.filter { track in
+                    let tt = ts.tags(for: track.id)
+                    let active = tt.energy.union(tt.style).union(tt.components).union(tt.situation)
+                    return currentFilterTags.isSubset(of: active)
+                }
             }
 
             if !currentSearch.isEmpty {
@@ -429,6 +443,75 @@ struct TrackListContent: View {
         case .artist: return "person"
         case .bpm:    return "metronome"
         case .rating: return "star"
+        }
+    }
+}
+
+// MARK: – Tag multi-filter button
+
+struct TagMultiFilterButton: View {
+    @Binding var selected: Set<String>
+    let onChanged: () -> Void
+    @State private var showSheet = false
+
+    var body: some View {
+        Button { showSheet = true } label: {
+            Image(systemName: selected.isEmpty ? "tag" : "tag.fill")
+                .foregroundColor(selected.isEmpty ? .primary : .accentColor)
+        }
+        .sheet(isPresented: $showSheet) {
+            TagMultiFilterSheet(selected: $selected, onChanged: onChanged)
+        }
+    }
+}
+
+// MARK: – Tag multi-filter sheet
+
+struct TagMultiFilterSheet: View {
+    @Binding var selected: Set<String>
+    let onChanged: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var tagDefs = TagDefinitions.shared
+
+    var body: some View {
+        NavigationView {
+            List {
+                ForEach(tagDefs.categories) { category in
+                    Section(category.name) {
+                        ForEach(category.tags, id: \.self) { tag in
+                            Button {
+                                if selected.contains(tag) { selected.remove(tag) }
+                                else                      { selected.insert(tag) }
+                                onChanged()
+                            } label: {
+                                HStack {
+                                    Text(tag).foregroundColor(.primary)
+                                    Spacer()
+                                    if selected.contains(tag) {
+                                        Image(systemName: "checkmark")
+                                            .foregroundColor(.accentColor)
+                                            .font(.system(size: 14, weight: .semibold))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Filter by Tag")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if !selected.isEmpty {
+                        Button("Reset") { selected.removeAll(); onChanged() }
+                            .foregroundColor(.accentColor)
+                    }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }
