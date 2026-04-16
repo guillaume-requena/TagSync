@@ -7,10 +7,15 @@ struct NowPlayingView: View {
     @ObservedObject private var tagStore = TagStore.shared
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selectedTab: Int     = 0
-    @State private var dragOffset: CGFloat  = 0
-    @State private var showTagSheet         = false
+    @State private var selectedTab: Int      = 0
+    @State private var dragOffset: CGFloat   = 0
+    @State private var showTagSheet          = false
+    @State private var showMatchSheet        = false
+    @State private var matches: [TrackMatch] = []
     @State private var dragFraction: Double? = nil
+    @State private var artworkSwipeOffset: CGFloat = 0
+    // nil = undecided, true = locked horizontal, false = locked vertical
+    @State private var artworkDragAxis: Bool? = nil
 
     private var nowPlayingTrack: Track? {
         MusicLibrary.shared.tracksById[player.nowPlayingTrackID]
@@ -21,6 +26,46 @@ struct NowPlayingView: View {
             ? nowPlayingTrack!.bpm
             : tagStore.tags(for: player.nowPlayingTrackID).bpm
         return bpm > 0 ? bpm : nil
+    }
+
+    // Combined drag for the artwork area.
+    // Direction is locked on first significant movement so horizontal and vertical
+    // are fully mutually exclusive — no interference between skip and dismiss.
+    // Skip requires a "complete" swipe: > 50% of screen width.
+    private var artworkDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { v in
+                if artworkDragAxis == nil {
+                    artworkDragAxis = abs(v.translation.width) > abs(v.translation.height)
+                }
+                if artworkDragAxis == true {
+                    artworkSwipeOffset = v.translation.width
+                } else {
+                    guard v.translation.height > 0 else { return }
+                    dragOffset = v.translation.height
+                }
+            }
+            .onEnded { v in
+                defer { artworkDragAxis = nil }
+                if artworkDragAxis == true {
+                    let h = v.translation.width
+                    let threshold = UIScreen.main.bounds.width * 0.5
+                    if abs(h) > threshold {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            artworkSwipeOffset = h > 0 ? 600 : -600
+                        }
+                        if h > 0 { player.skipToPrevious() } else { player.skipToNext() }
+                    } else {
+                        withAnimation(.spring()) { artworkSwipeOffset = 0 }
+                    }
+                } else {
+                    if v.translation.height > 120 {
+                        dismiss()
+                    } else {
+                        withAnimation(.spring()) { dragOffset = 0 }
+                    }
+                }
+            }
     }
 
     // Drag gesture for dismissing — safe to put on non-scroll views.
@@ -86,6 +131,7 @@ struct NowPlayingView: View {
             // the tag sheet mid-scrub) persists and shows the wrong position on the
             // next track even though the audio correctly starts from 0.
             dragFraction = nil
+            withAnimation(.none) { artworkSwipeOffset = 0 }
         }
     }
 
@@ -99,7 +145,8 @@ struct NowPlayingView: View {
             artworkView
                 .padding(.horizontal, 40)
                 .padding(.bottom, 28)
-                .gesture(dismissDrag)
+                .offset(x: artworkSwipeOffset)
+                .gesture(artworkDrag)
 
             // ── Track info (fixed, single-line each) ──────────────────────
             VStack(spacing: 6) {
@@ -132,6 +179,17 @@ struct NowPlayingView: View {
                                             ? Color(.systemGray5) : Color.accentColor.opacity(0.2))
                                 .foregroundColor(tagStore.tags(for: track.id).isEmpty
                                                  ? .secondary : .accentColor)
+                                .clipShape(Capsule())
+                        }
+                        Button {
+                            matches = computeMatches(for: track)
+                            showMatchSheet = true
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color(.systemGray5))
+                                .foregroundColor(.primary)
                                 .clipShape(Capsule())
                         }
                     }
@@ -218,7 +276,23 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showTagSheet) {
             if let track = nowPlayingTrack {
                 NavigationView { TrackTagView(track: track) }
+                    // Swipe left/right to skip to next/previous while the sheet is open.
+                    // The ScrollView inside scrolls vertically so horizontal swipes are free.
+                    // Threshold: horizontal must outweigh vertical by 1.5× and exceed 60 pts.
+                    .gesture(
+                        DragGesture(minimumDistance: 30)
+                            .onEnded { v in
+                                let h = v.translation.width
+                                let vv = v.translation.height
+                                guard abs(h) > abs(vv) * 1.5, abs(h) > 60 else { return }
+                                if h < 0 { player.skipToNext() }
+                                else     { player.skipToPrevious() }
+                            }
+                    )
             }
+        }
+        .sheet(isPresented: $showMatchSheet) {
+            TrackMatchSheet(matches: matches, currentTrackID: player.nowPlayingTrackID)
         }
     }
 
@@ -289,17 +363,191 @@ struct NowPlayingView: View {
         let s = Int(t)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
+
+    // MARK: – Match computation
+
+    private func computeMatches(for current: Track) -> [TrackMatch] {
+        let ct      = tagStore.tags(for: current.id)
+        let cTags   = ct.energy.union(ct.style).union(ct.components).union(ct.situation)
+        let cKey    = CamelotKey(ct.key)
+        let cBPM    = current.bpm > 0 ? current.bpm : ct.bpm
+
+        var results: [TrackMatch] = []
+
+        for track in MusicLibrary.shared.tracks {
+            guard track.id != current.id else { continue }
+            let tt    = tagStore.tags(for: track.id)
+            let tTags = tt.energy.union(tt.style).union(tt.components).union(tt.situation)
+
+            // ── Tag overlap ───────────────────────────────────────────────
+            let shared = cTags.intersection(tTags)
+            let tagScore = Double(shared.count) * 10
+
+            // ── Key compatibility ─────────────────────────────────────────
+            var keyCompat: CamelotKey.Compatibility = .none
+            var keyScore: Double = 0
+            if let ck = cKey, let tk = CamelotKey(tt.key) {
+                keyCompat = ck.compatibility(with: tk)
+                switch keyCompat {
+                case .perfect:     keyScore = 15
+                case .compatible:  keyScore = 10
+                case .energyBoost: keyScore = 5
+                case .none:        keyScore = 0
+                }
+            }
+
+            // ── BPM proximity (also considers half/double tempo) ──────────
+            let tBPM = track.bpm > 0 ? track.bpm : tt.bpm
+            var bpmDelta: Double = -1
+            var bpmScore: Double = 0
+            if cBPM > 0 && tBPM > 0 {
+                let delta = [tBPM, tBPM * 2, tBPM / 2].map { abs(cBPM - $0) }.min()!
+                bpmDelta  = delta
+                let pct   = delta / cBPM
+                if      pct < 0.02 { bpmScore = 10 }
+                else if pct < 0.05 { bpmScore =  6 }
+                else if pct < 0.10 { bpmScore =  3 }
+            }
+
+            let total = tagScore + keyScore + bpmScore
+            guard total > 0 else { continue }
+
+            results.append(TrackMatch(
+                track:          track,
+                sharedTags:     shared.sorted(),
+                keyCompatibility: keyCompat,
+                bpmDelta:       bpmDelta,
+                score:          total
+            ))
+        }
+
+        return Array(results.sorted { $0.score > $1.score }.prefix(5))
+    }
+}
+
+// MARK: – Track match model
+
+private struct TrackMatch: Identifiable {
+    let track: Track
+    let sharedTags: [String]
+    let keyCompatibility: CamelotKey.Compatibility
+    let bpmDelta: Double   // best BPM delta (after half/double); -1 if unknown
+    let score: Double
+
+    var id: String { track.id }
+}
+
+// MARK: – Match results sheet
+
+private struct TrackMatchSheet: View {
+    let matches: [TrackMatch]
+    let currentTrackID: String
+
+    @ObservedObject private var player   = PlayerController.shared
+    @ObservedObject private var tagStore = TagStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            Group {
+                if matches.isEmpty {
+                    VStack(spacing: 16) {
+                        Spacer()
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 48))
+                            .foregroundColor(.secondary.opacity(0.4))
+                        Text("No matches found")
+                            .font(.title3.bold())
+                        Text("Tag this track first so the algorithm\nhas something to match against.")
+                            .font(.body)
+                            .multilineTextAlignment(.center)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding(32)
+                } else {
+                    List(matches) { match in
+                        MatchRow(match: match)
+                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                                Button {
+                                    PlayerController.shared.addToUpNext(match.track)
+                                } label: {
+                                    Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                }
+                                .tint(.orange)
+                            }
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("Top Matches")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct MatchRow: View {
+    let match: TrackMatch
+    @ObservedObject private var player   = PlayerController.shared
+    @ObservedObject private var tagStore = TagStore.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TrackArtworkView(track: match.track, size: 44)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(match.track.title)
+                    .font(.body).lineLimit(1)
+                Text(match.track.artist)
+                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
+
+                // Shared tag chips
+                if !match.sharedTags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ForEach(match.sharedTags, id: \.self) { tag in
+                                Text(tag)
+                                    .font(.caption2)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(Color.green.opacity(0.15))
+                                    .foregroundColor(.green)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            // Right column: key badge + BPM delta
+            VStack(alignment: .trailing, spacing: 4) {
+                let key = tagStore.tags(for: match.track.id).key
+                if !key.isEmpty {
+                    CamelotBadge(keyString: key, compatibility: match.keyCompatibility)
+                }
+                if match.bpmDelta >= 0 {
+                    Text(bpmLabel)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var bpmLabel: String {
+        if match.bpmDelta < 0.5 { return "≈ BPM" }
+        return String(format: "±%.0f BPM", match.bpmDelta)
+    }
 }
 
 // MARK: – Marquee text
-// The base Text drives the frame height (single line, natural size).
-// An overlay GeometryReader handles measurement + animation without
-// affecting layout — so the surrounding VStack never shifts.
-
-// MARK: – Marquee text
-// The base Text drives the frame height (single line, natural size).
-// An overlay GeometryReader handles measurement + animation without
-// affecting layout — so the surrounding VStack never shifts.
 //
 // The parent must supply .id(trackID) so SwiftUI destroys and recreates
 // this view on each track change. That resets all @State to defaults
