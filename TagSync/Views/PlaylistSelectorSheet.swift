@@ -9,6 +9,7 @@ struct PlaylistSelectorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showNewPlaylistSheet = false
+    @State private var showNewFolderSheet   = false
 
     var body: some View {
         NavigationView {
@@ -36,12 +37,20 @@ struct PlaylistSelectorSheet: View {
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { showNewFolderSheet = true } label: {
+                        Image(systemName: "folder.badge.plus")
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") { dismiss() }
                 }
             }
             .sheet(isPresented: $showNewPlaylistSheet) {
                 QuickNewPlaylistSheet(trackID: trackID)
+            }
+            .sheet(isPresented: $showNewFolderSheet) {
+                NewFolderSheet()
             }
         }
     }
@@ -52,8 +61,7 @@ struct PlaylistSelectorSheet: View {
 private struct PlaylistSelectorNodeView: View {
     let node: PlaylistTreeNode
     let trackID: String
-    // Start expanded so playlists are immediately visible
-    @State private var isExpanded = true
+    @State private var isExpanded = false
 
     var body: some View {
         switch node {
