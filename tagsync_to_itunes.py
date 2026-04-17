@@ -2,14 +2,14 @@
 """
 tagsync_to_itunes.py
 --------------------
-Reads the TagSync CSV export and writes tags back into Music.app
-(Comments field + star rating) so Rekordbox can pick them up via:
-
-    Rekordbox → select tracks → right-click → Get Track Info from iTunes/Apple Music
+Reads the TagSync CSV export and writes tags back into Music.app:
+  • Comments   — Rekordbox My Tag format: /* High-mid / Melancholic / Epic */
+  • Star rating — MyRating column (1-5 stars → Music.app 0-100 scale)
+  • Genre       — Genre column (only written when non-empty, i.e. overridden on iPhone)
 
 Usage:
     1. In TagSync app → export icon → "Share CSV via AirDrop / Files" → AirDrop to Mac
-    2. Run: python3 tagsync_to_itunes.py --csv tagsync_export.csv
+    2. Run: python3 tagsync_to_itunes.py --csv data/tagsync_export.csv
     3. In Rekordbox: select all tracks → right-click → Get Track Info from iTunes/Apple Music
 
 Comment format written to Music.app (Rekordbox My Tag style):
@@ -55,20 +55,30 @@ def stars_to_itunes(stars_str: str) -> int:
 
 def build_applescript(updates: list) -> str:
     """
-    One 'tell application Music' block containing a 'whose' lookup + update
-    for every track.  A single osascript call avoids per-track startup overhead.
+    One 'tell application Music' block containing a lookup + update for every
+    track. A single osascript call avoids per-track startup overhead.
+    Each update is a dict with keys: title, artist, comment, rating, genre.
+    Only non-empty/non-zero fields are written.
     """
     lines = ['tell application "Music"']
-    for title, artist, comment, rating in updates:
-        t = escape_as(title)
-        a = escape_as(artist)
-        c = escape_as(comment)
-        lines.append(f'''\
-    set _tracks to (every track of library playlist 1 whose name is "{t}" and artist is "{a}")
-    if (count of _tracks) > 0 then
-        set comment of (item 1 of _tracks) to "{c}"
-        set rating of (item 1 of _tracks) to {rating}
-    end if''')
+    for u in updates:
+        t = escape_as(u["title"])
+        a = escape_as(u["artist"])
+        lines.append(
+            f'    set _tracks to (every track of library playlist 1 '
+            f'whose name is "{t}" and artist is "{a}")'
+        )
+        lines.append(f'    if (count of _tracks) > 0 then')
+        lines.append(f'        set _t to item 1 of _tracks')
+        if u["comment"] is not None:
+            c = escape_as(u["comment"])
+            lines.append(f'        set comment of _t to "{c}"')
+        if u["rating"] is not None:
+            lines.append(f'        set rating of _t to {u["rating"]}')
+        if u["genre"]:
+            g = escape_as(u["genre"])
+            lines.append(f'        set genre of _t to "{g}"')
+        lines.append(f'    end if')
     lines.append("end tell")
     return "\n".join(lines)
 
@@ -77,9 +87,10 @@ def build_applescript(updates: list) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Write TagSync tags → Music.app Comments + Rating"
+        description="Write TagSync tags → Music.app (Comments, Rating, Genre)"
     )
-    parser.add_argument("--csv", required=True, help="Path to tagsync_export.csv")
+    parser.add_argument("--csv", default="data/tagsync_export.csv",
+                        help="Path to tagsync_export.csv (default: data/tagsync_export.csv)")
     parser.add_argument(
         "--dry-run", action="store_true",
         help="Print what would be written without touching Music.app"
@@ -95,7 +106,7 @@ def main() -> None:
 
     print(f"[CSV] Loaded {len(rows)} rows from {csv_path.name}")
 
-    updates = []   # (title, artist, comment, itunes_rating)
+    updates = []
     skipped = 0
 
     for row in rows:
@@ -106,26 +117,39 @@ def main() -> None:
 
         comment = build_comment(row)
         rating  = stars_to_itunes(row.get("MyRating") or "0")
+        genre   = (row.get("Genre") or "").strip()
 
-        if not comment and rating == 0:
+        has_comment = bool(comment)
+        has_rating  = rating > 0
+        has_genre   = bool(genre)
+
+        if not has_comment and not has_rating and not has_genre:
             skipped += 1
-            continue  # nothing to write for this track
+            continue
 
-        updates.append((title, artist, comment, rating))
+        updates.append({
+            "title":   title,
+            "artist":  artist,
+            "comment": comment if has_comment else None,
+            "rating":  rating  if has_rating  else None,
+            "genre":   genre   if has_genre   else None,
+        })
 
     if not updates:
-        print("[Info] No tracks with tags or ratings to export. Done.")
+        print("[Info] No tracks with tags, ratings, or genre overrides to export. Done.")
         return
 
-    print(f"[Info] {len(updates)} tracks to update, {skipped} skipped (no tags/rating)")
+    print(f"[Info] {len(updates)} tracks to update, {skipped} skipped (nothing to write)")
 
     if args.dry_run:
         print("\n── Dry run — would write: ──────────────────────────────────────")
-        for title, artist, comment, rating in updates:
-            stars = rating // 20
-            print(f"  {'★' * stars}{'☆' * (5 - stars)}  {title} — {artist}")
-            if comment:
-                print(f"       Comment: {comment}")
+        for u in updates:
+            stars = (u["rating"] or 0) // 20
+            print(f"  {'★' * stars}{'☆' * (5 - stars)}  {u['title']} — {u['artist']}")
+            if u["comment"]:
+                print(f"       Comment : {u['comment']}")
+            if u["genre"]:
+                print(f"       Genre   : {u['genre']}")
         return
 
     print("[Music] Running AppleScript… (may take a minute for large libraries)")

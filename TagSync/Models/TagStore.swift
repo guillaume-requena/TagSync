@@ -153,7 +153,7 @@ class TagStore: ObservableObject {
     // MARK: – Export CSV
 
     func exportCSV(tracks: [Track]) -> String {
-        var lines = ["Title,Artist,Album,BPM,Key,LibraryRating,MyRating,Energy,Style,Components,Situation"]
+        var lines = ["Title,Artist,Album,BPM,Key,LibraryRating,MyRating,Genre,Energy,Style,Components,Situation"]
         for track in tracks {
             let t = tags(for: track.id)
             let row = [
@@ -164,6 +164,7 @@ class TagStore: ObservableObject {
                 csvEscape(t.key),
                 track.libraryRating > 0 ? "\(track.libraryRating)" : "",
                 t.rating > 0 ? "\(t.rating)" : "",
+                csvEscape(t.genreOverride),   // only non-empty when user overrode the genre on iPhone
                 csvEscape(t.energy.sorted().joined(separator: ";")),
                 csvEscape(t.style.sorted().joined(separator: ";")),
                 csvEscape(t.components.sorted().joined(separator: ";")),
