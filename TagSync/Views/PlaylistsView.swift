@@ -6,12 +6,13 @@ struct PlaylistsView: View {
     @ObservedObject private var store  = PlaylistStore.shared
     @ObservedObject private var player = PlayerController.shared
 
-    @State private var showNewSheet = false
+    @State private var showNewPlaylistSheet = false
+    @State private var showNewFolderSheet   = false
 
     var body: some View {
         NavigationView {
             Group {
-                if store.playlists.isEmpty {
+                if store.playlists.isEmpty && store.allFolderPaths.isEmpty {
                     emptyState
                 } else {
                     List {
@@ -31,14 +32,20 @@ struct PlaylistsView: View {
                     LibraryWarningButton()
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showNewSheet = true } label: {
+                    Menu {
+                        Button { showNewPlaylistSheet = true } label: {
+                            Label("New Playlist", systemImage: "music.note.list")
+                        }
+                        Button { showNewFolderSheet = true } label: {
+                            Label("New Folder", systemImage: "folder.badge.plus")
+                        }
+                    } label: {
                         Image(systemName: "plus")
                     }
                 }
             }
-            .sheet(isPresented: $showNewSheet) {
-                NewPlaylistSheet()
-            }
+            .sheet(isPresented: $showNewPlaylistSheet) { NewPlaylistSheet() }
+            .sheet(isPresented: $showNewFolderSheet)   { NewFolderSheet() }
         }
     }
 
@@ -70,13 +77,20 @@ struct PlaylistTreeNodeView: View {
 
     var body: some View {
         switch node {
-        case .folder(_, let name, let children):
+        case .folder(let fid, let name, let children):
             DisclosureGroup(isExpanded: $isExpanded) {
                 ForEach(children) { child in
                     PlaylistTreeNodeView(node: child)
                 }
             } label: {
                 FolderRowView(name: name, children: children)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    PlaylistStore.shared.removeFolder(path: fid)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
 
         case .playlist(let playlist):
@@ -99,16 +113,21 @@ struct PlaylistTreeNodeView: View {
 struct FolderRowView: View {
     let name: String
     let children: [PlaylistTreeNode]
+    @ObservedObject private var player = PlayerController.shared
 
     private var totalTracks: Int { collectTrackIDs(children).count }
+    private var containsNowPlaying: Bool {
+        guard player.isActive else { return false }
+        return nodeContains(children, trackID: player.nowPlayingTrackID)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(Color.secondary.opacity(0.12))
+                    .fill(containsNowPlaying ? Color.accentColor : Color.secondary.opacity(0.12))
                 Image(systemName: "folder.fill")
-                    .foregroundColor(.secondary.opacity(0.7))
+                    .foregroundColor(containsNowPlaying ? .white : .secondary.opacity(0.7))
                     .font(.body)
             }
             .frame(width: 36, height: 36)
@@ -126,13 +145,21 @@ struct FolderRowView: View {
         .padding(.vertical, 2)
     }
 
+    private func nodeContains(_ nodes: [PlaylistTreeNode], trackID: String) -> Bool {
+        nodes.contains { node in
+            switch node {
+            case .folder(_, _, let ch): return nodeContains(ch, trackID: trackID)
+            case .playlist(let p):      return p.trackIDs.contains(trackID)
+            }
+        }
+    }
+
     private func collectTrackIDs(_ nodes: [PlaylistTreeNode]) -> Set<String> {
         let lib = MusicLibrary.shared
         return nodes.reduce(into: Set<String>()) { set, node in
             switch node {
             case .folder(_, _, let ch): set.formUnion(collectTrackIDs(ch))
             case .playlist(let p):
-                // Only count IDs that actually exist in the Music library
                 set.formUnion(p.trackIDs.filter { lib.tracksById[$0] != nil })
             }
         }
@@ -143,20 +170,25 @@ struct FolderRowView: View {
 
 struct PlaylistRowView: View {
     let playlist: Playlist
-    @ObservedObject private var store = PlaylistStore.shared
+    @ObservedObject private var store  = PlaylistStore.shared
+    @ObservedObject private var player = PlayerController.shared
+
+    private var containsNowPlaying: Bool {
+        player.isActive && playlist.trackIDs.contains(player.nowPlayingTrackID)
+    }
 
     var body: some View {
-        // Resolved count — only IDs that actually exist in the Music library
         let resolvedCount = store.tracks(in: playlist).count
         HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(iconColor.opacity(0.15))
+                    .fill(containsNowPlaying ? Color.accentColor : iconColor.opacity(0.15))
                 Image(systemName: playlist.isFromRekordbox ? "music.note.list" : "plus.square.on.square")
-                    .foregroundColor(iconColor.opacity(0.7))
+                    .foregroundColor(containsNowPlaying ? .white : iconColor.opacity(0.7))
                     .font(.body)
             }
             .frame(width: 36, height: 36)
+            .animation(.easeInOut(duration: 0.2), value: containsNowPlaying)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(playlist.name)
@@ -226,6 +258,66 @@ struct NewPlaylistSheet: View {
                     Button("Create") {
                         let n = name.trimmingCharacters(in: .whitespaces)
                         if !n.isEmpty { store.createPlaylist(name: n, folderPath: folderPath) }
+                        dismiss()
+                    }
+                    .bold()
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: – New folder sheet
+
+struct NewFolderSheet: View {
+    @ObservedObject private var store = PlaylistStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name       = ""
+    @State private var parentPath = ""
+
+    private var fullPath: String {
+        parentPath.isEmpty ? name : "\(parentPath)/\(name)"
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("Name") {
+                    TextField("Folder name", text: $name)
+                }
+
+                Section {
+                    Picker("Inside", selection: $parentPath) {
+                        Text("Root level").tag("")
+                        ForEach(store.allFolderPaths, id: \.self) { path in
+                            Text(path.components(separatedBy: "/").joined(separator: " › "))
+                                .tag(path)
+                        }
+                    }
+                } header: {
+                    Text("Location")
+                } footer: {
+                    if !name.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text("Path: \(fullPath.components(separatedBy: "/").joined(separator: " › "))")
+                            .font(.caption)
+                    }
+                }
+            }
+            .navigationTitle("New Folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Create") {
+                        let n = name.trimmingCharacters(in: .whitespaces)
+                        if !n.isEmpty {
+                            let path = parentPath.isEmpty ? n : "\(parentPath)/\(n)"
+                            store.createFolder(path: path)
+                        }
                         dismiss()
                     }
                     .bold()

@@ -71,7 +71,7 @@ class PlaylistStore: ObservableObject {
 
     var treeNodes: [PlaylistTreeNode] { buildTree(from: playlists) }
 
-    /// All unique intermediate folder paths that exist in the current playlist set.
+    /// All unique intermediate folder paths (from playlists + user-created empty folders).
     var allFolderPaths: [String] {
         var folders = Set<String>()
         for p in playlists where !p.folderPath.isEmpty {
@@ -83,7 +83,35 @@ class PlaylistStore: ObservableObject {
                 } else { break }
             }
         }
+        folders.formUnion(explicitFolders)
         return folders.sorted()
+    }
+
+    // MARK: – Explicit (empty) folders
+
+    private static let explicitFoldersKey = "tagsync_explicitFolders_v1"
+
+    private var explicitFolders: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.explicitFoldersKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: Self.explicitFoldersKey) }
+    }
+
+    func createFolder(path: String) {
+        guard !path.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        var folders = explicitFolders
+        folders.insert(path)
+        explicitFolders = folders
+        objectWillChange.send()
+    }
+
+    /// Deletes a folder and every playlist nested inside it (at any depth).
+    func removeFolder(path: String) {
+        playlists.removeAll { $0.folderPath == path || $0.folderPath.hasPrefix(path + "/") }
+        var folders = explicitFolders
+        folders = folders.filter { $0 != path && !$0.hasPrefix(path + "/") }
+        explicitFolders = folders
+        save()
+        objectWillChange.send()
     }
 
     private func buildTree(from list: [Playlist]) -> [PlaylistTreeNode] {

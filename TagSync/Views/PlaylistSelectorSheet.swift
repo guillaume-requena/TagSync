@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Sheet presented when the user swipes to "Add to Playlist" on a track row.
-/// Shows existing playlists with a checkmark if the track is already in them,
-/// plus a "New Playlist" option that creates one and adds the track immediately.
+/// Shows playlists in a collapsible folder tree (folders start expanded).
+/// Only playlist rows are tappable — folders are navigation only.
 struct PlaylistSelectorSheet: View {
     let trackID: String
     @ObservedObject private var store = PlaylistStore.shared
@@ -23,47 +23,16 @@ struct PlaylistSelectorSheet: View {
                     }
                 }
 
-                // ── Existing playlists (flat, all of them) ─────────────────
-                if !store.playlists.isEmpty {
-                    Section("Playlists") {
-                        ForEach(store.playlists.sorted {
-                            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                        }) { playlist in
-                            Button {
-                                if store.contains(trackID, in: playlist.id) {
-                                    store.removeTrack(trackID, from: playlist.id)
-                                } else {
-                                    store.addTrack(trackID, to: playlist.id)
-                                }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    // Folder breadcrumb for context
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(playlist.name)
-                                            .foregroundColor(.primary)
-                                        if !playlist.folderPath.isEmpty {
-                                            Text(playlist.folderPath.components(separatedBy: "/").joined(separator: " › "))
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
-                                        }
-                                        Text("\(playlist.trackIDs.count) track\(playlist.trackIDs.count == 1 ? "" : "s")")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    }
-                                    Spacer()
-                                    if store.contains(trackID, in: playlist.id) {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundColor(.accentColor)
-                                    } else {
-                                        Image(systemName: "circle")
-                                            .foregroundColor(Color(.systemGray4))
-                                    }
-                                }
-                            }
+                // ── Tree view ──────────────────────────────────────────────
+                if !store.treeNodes.isEmpty {
+                    Section {
+                        ForEach(store.treeNodes) { node in
+                            PlaylistSelectorNodeView(node: node, trackID: trackID)
                         }
                     }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("Add to Playlist")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -73,6 +42,80 @@ struct PlaylistSelectorSheet: View {
             }
             .sheet(isPresented: $showNewPlaylistSheet) {
                 QuickNewPlaylistSheet(trackID: trackID)
+            }
+        }
+    }
+}
+
+// MARK: – Recursive tree node
+
+private struct PlaylistSelectorNodeView: View {
+    let node: PlaylistTreeNode
+    let trackID: String
+    // Start expanded so playlists are immediately visible
+    @State private var isExpanded = true
+
+    var body: some View {
+        switch node {
+        case .folder(_, let name, let children):
+            DisclosureGroup(isExpanded: $isExpanded) {
+                ForEach(children) { child in
+                    PlaylistSelectorNodeView(node: child, trackID: trackID)
+                }
+            } label: {
+                Label(name, systemImage: "folder.fill")
+                    .foregroundColor(.secondary)
+                    .font(.subheadline)
+            }
+
+        case .playlist(let playlist):
+            PlaylistSelectorRow(playlist: playlist, trackID: trackID)
+        }
+    }
+}
+
+// MARK: – Playlist row (tappable, shows checkmark)
+
+private struct PlaylistSelectorRow: View {
+    let playlist: Playlist
+    let trackID: String
+    @ObservedObject private var store = PlaylistStore.shared
+
+    private var isIncluded: Bool { store.contains(trackID, in: playlist.id) }
+
+    var body: some View {
+        Button {
+            if isIncluded {
+                store.removeTrack(trackID, from: playlist.id)
+            } else {
+                store.addTrack(trackID, to: playlist.id)
+            }
+        } label: {
+            HStack(spacing: 12) {
+                // Playlist icon (matches PlaylistRowView style)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill((playlist.isFromRekordbox ? Color.secondary : Color.green).opacity(0.15))
+                    Image(systemName: playlist.isFromRekordbox ? "music.note.list" : "plus.square.on.square")
+                        .foregroundColor((playlist.isFromRekordbox ? Color.secondary : Color.green).opacity(0.7))
+                        .font(.caption)
+                }
+                .frame(width: 28, height: 28)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(playlist.name)
+                        .foregroundColor(.primary)
+                        .font(.body)
+                    Text("\(playlist.trackIDs.count) track\(playlist.trackIDs.count == 1 ? "" : "s")")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+
+                Image(systemName: isIncluded ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(isIncluded ? .accentColor : Color(.systemGray4))
+                    .animation(.easeInOut(duration: 0.15), value: isIncluded)
             }
         }
     }
