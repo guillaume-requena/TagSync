@@ -60,7 +60,7 @@ struct PlaylistsView: View {
                 .font(.body)
                 .multilineTextAlignment(.center)
                 .foregroundColor(.secondary)
-            Button { showNewSheet = true } label: {
+            Button { showNewPlaylistSheet = true } label: {
                 Label("New Playlist", systemImage: "plus.circle.fill")
             }
             .buttonStyle(.borderedProminent)
