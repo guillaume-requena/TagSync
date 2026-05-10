@@ -40,6 +40,7 @@ struct TrackTags: Codable {
     /// A tag is "removedFromRekordbox" if it's here but NOT in any category set.
     var rekordboxTags: Set<String> = []
     var genreOverride: String = ""
+    var labelOverride: String = ""
 
     // MARK: Helpers
 
@@ -65,7 +66,7 @@ struct TrackTags: Codable {
     var hasPersistableData: Bool {
         !energy.isEmpty || !style.isEmpty || !components.isEmpty || !situation.isEmpty
         || rating > 0 || !key.isEmpty || bpm > 0 || !rekordboxTags.isEmpty
-        || !genreOverride.isEmpty
+        || !genreOverride.isEmpty || !labelOverride.isEmpty
     }
 
     var totalCount: Int {
@@ -98,12 +99,14 @@ struct TrackTags: Codable {
     init(energy: Set<String> = [], style: Set<String> = [],
          components: Set<String> = [], situation: Set<String> = [],
          rating: Int = 0, key: String = "", bpm: Double = 0,
-         rekordboxTags: Set<String> = [], genreOverride: String = "") {
+         rekordboxTags: Set<String> = [], genreOverride: String = "",
+         labelOverride: String = "") {
         self.energy = energy; self.style = style
         self.components = components; self.situation = situation
         self.rating = rating; self.key = key; self.bpm = bpm
         self.rekordboxTags = rekordboxTags
         self.genreOverride = genreOverride
+        self.labelOverride = labelOverride
     }
 
     init(from decoder: Decoder) throws {
@@ -117,9 +120,10 @@ struct TrackTags: Codable {
         bpm           = (try? c.decodeIfPresent(Double.self,      forKey: .bpm))           ?? 0
         rekordboxTags = (try? c.decodeIfPresent(Set<String>.self, forKey: .rekordboxTags)) ?? []
         genreOverride = (try? c.decodeIfPresent(String.self,      forKey: .genreOverride)) ?? ""
+        labelOverride = (try? c.decodeIfPresent(String.self,      forKey: .labelOverride)) ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
-        case energy, style, components, situation, rating, key, bpm, rekordboxTags, genreOverride
+        case energy, style, components, situation, rating, key, bpm, rekordboxTags, genreOverride, labelOverride
     }
 }

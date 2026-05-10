@@ -8,7 +8,7 @@ struct ExportView: View {
     @State private var exportTaggedOnly = true
 
     private var taggedCount: Int {
-        tracks.filter { !tagStore.tags(for: $0.id).isEmpty }.count
+        tracks.filter { tagStore.hasExportableChanges(for: $0) }.count
     }
 
     private var csvContent: String {
@@ -39,7 +39,7 @@ struct ExportView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Toggle("Tagged tracks only", isOn: $exportTaggedOnly)
+                Toggle("Modified tracks only", isOn: $exportTaggedOnly)
                     .padding(.horizontal, 40)
 
                 VStack(spacing: 12) {

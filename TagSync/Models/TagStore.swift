@@ -88,6 +88,24 @@ class TagStore: ObservableObject {
         save()
     }
 
+    func setLabelOverride(_ label: String, forTrack trackID: String) {
+        var t = tags(for: trackID)
+        t.labelOverride = label.trimmingCharacters(in: .whitespaces)
+        tagMap[trackID] = t.hasPersistableData ? t : nil
+        save()
+    }
+
+    /// Returns all tracks grouped by their labelOverride, using the full track list for ordering.
+    func tracksByLabel(using allTracks: [Track]) -> [String: [Track]] {
+        var result: [String: [Track]] = [:]
+        for track in allTracks {
+            let label = tagMap[track.id]?.labelOverride ?? ""
+            guard !label.isEmpty else { continue }
+            result[label, default: []].append(track)
+        }
+        return result
+    }
+
     // MARK: – Rekordbox import resolution
     // Converts "Title|||Artist" placeholder keys → real persistent IDs.
     // Also propagates rekordboxTags from imported entries.
@@ -153,7 +171,7 @@ class TagStore: ObservableObject {
     // MARK: – Export CSV
 
     func exportCSV(tracks: [Track]) -> String {
-        var lines = ["Title,Artist,Album,BPM,Key,LibraryRating,MyRating,Genre,Energy,Style,Components,Situation"]
+        var lines = ["Title,Artist,Album,BPM,Key,LibraryRating,MyRating,Genre,Label,Energy,Style,Components,Situation"]
         for track in tracks {
             let t = tags(for: track.id)
             let row = [
@@ -164,7 +182,8 @@ class TagStore: ObservableObject {
                 csvEscape(t.key),
                 track.libraryRating > 0 ? "\(track.libraryRating)" : "",
                 t.rating > 0 ? "\(t.rating)" : "",
-                csvEscape(t.genreOverride),   // only non-empty when user overrode the genre on iPhone
+                csvEscape(t.genreOverride),
+                csvEscape(t.labelOverride),
                 csvEscape(t.energy.sorted().joined(separator: ";")),
                 csvEscape(t.style.sorted().joined(separator: ";")),
                 csvEscape(t.components.sorted().joined(separator: ";")),
@@ -175,8 +194,25 @@ class TagStore: ObservableObject {
         return lines.joined(separator: "\n")
     }
 
+    /// True when the track has at least one phone-side change that Rekordbox doesn't
+    /// already know about: phone-only category tags, a rating that differs from the
+    /// Music library, a genre override that differs from the original, or any label override.
+    func hasExportableChanges(for track: Track) -> Bool {
+        let t = tags(for: track.id)
+        // Phone-added category tags (not sourced from a Rekordbox import)
+        let allActive = t.energy.union(t.style).union(t.components).union(t.situation)
+        if !allActive.subtracting(t.rekordboxTags).isEmpty { return true }
+        // Rating override that actually differs from the Music library value
+        if t.rating > 0 && t.rating != track.libraryRating { return true }
+        // Genre override that isn't just repeating the track's existing genre
+        if !t.genreOverride.isEmpty && t.genreOverride != track.genre { return true }
+        // Any label override is always a change (not tracked in the library)
+        if !t.labelOverride.isEmpty { return true }
+        return false
+    }
+
     func exportTaggedCSV(tracks: [Track]) -> String {
-        exportCSV(tracks: tracks.filter { !tags(for: $0.id).isEmpty })
+        exportCSV(tracks: tracks.filter { hasExportableChanges(for: $0) })
     }
 
     // MARK: – Persistence
@@ -296,6 +332,31 @@ class TagStore: ObservableObject {
             save()
             try? FileManager.default.removeItem(at: importURL)
             print("[TagStore] Merged Rekordbox import (\(imported.count) entries)")
+        }
+
+        // Process synced-tags marker produced by rekordbox_write_mytags.py.
+        // The file lists every My Tag value that was successfully written to the
+        // Rekordbox DB so the app can flip phone-only tags to .rekordbox state.
+        let syncURL = docs.appendingPathComponent("tagsync_rb_synced.json")
+        if FileManager.default.fileExists(atPath: syncURL.path),
+           let syncData    = try? Data(contentsOf: syncURL),
+           let syncPayload = try? JSONDecoder().decode([String: [String]].self, from: syncData),
+           let syncedTags  = syncPayload["synced_tags"] {
+
+            let syncedSet = Set(syncedTags)
+            var syncChanged = false
+            for (id, var tt) in tagMap {
+                let allActive = tt.energy.union(tt.style).union(tt.components).union(tt.situation)
+                let toMark = allActive.intersection(syncedSet)
+                if !toMark.isEmpty {
+                    tt.rekordboxTags.formUnion(toMark)
+                    tagMap[id] = tt
+                    syncChanged = true
+                }
+            }
+            if syncChanged { save() }
+            try? FileManager.default.removeItem(at: syncURL)
+            print("[TagStore] Marked \(syncedTags.count) tag value(s) as synced to Rekordbox")
         }
     }
 
