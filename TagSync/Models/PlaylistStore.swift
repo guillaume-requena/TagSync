@@ -59,13 +59,19 @@ class PlaylistStore: ObservableObject {
     static let shared = PlaylistStore()
 
     @Published private(set) var playlists: [Playlist] = []
+    @Published private(set) var deletedRekordboxPlaylists: [Playlist] = []
 
     private let fileURL: URL = {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         return docs.appendingPathComponent("tagsync_playlists.json")
     }()
 
-    init() { load() }
+    private let deletedFileURL: URL = {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("tagsync_deleted_playlists.json")
+    }()
+
+    init() { load(); loadDeleted() }
 
     // MARK: – Tree
 
@@ -106,6 +112,15 @@ class PlaylistStore: ObservableObject {
 
     /// Deletes a folder and every playlist nested inside it (at any depth).
     func removeFolder(path: String) {
+        let affected = playlists.filter {
+            $0.isFromRekordbox && ($0.folderPath == path || $0.folderPath.hasPrefix(path + "/"))
+        }
+        for p in affected where !deletedRekordboxPlaylists.contains(where: { $0.id == p.id }) {
+            addToDeletedBlocklist(name: p.name, folderPath: p.folderPath)
+            deletedRekordboxPlaylists.insert(p, at: 0)
+        }
+        if !affected.isEmpty { saveDeleted() }
+
         playlists.removeAll { $0.folderPath == path || $0.folderPath.hasPrefix(path + "/") }
         var folders = explicitFolders
         folders = folders.filter { $0 != path && !$0.hasPrefix(path + "/") }
@@ -115,12 +130,27 @@ class PlaylistStore: ObservableObject {
     }
 
     private func buildTree(from list: [Playlist]) -> [PlaylistTreeNode] {
-        let allFolders = Set(allFolderPaths)
+        buildTreeNodes(from: list, folderPaths: Set(allFolderPaths))
+    }
+
+    var deletedTreeNodes: [PlaylistTreeNode] {
+        var folderSet = Set<String>()
+        for p in deletedRekordboxPlaylists where !p.folderPath.isEmpty {
+            var path = p.folderPath
+            while !path.isEmpty {
+                folderSet.insert(path)
+                if let idx = path.lastIndex(of: "/") { path = String(path[..<idx]) } else { break }
+            }
+        }
+        return buildTreeNodes(from: deletedRekordboxPlaylists, folderPaths: folderSet)
+    }
+
+    private func buildTreeNodes(from list: [Playlist], folderPaths: Set<String>) -> [PlaylistTreeNode] {
         var byFolder: [String: [Playlist]] = [:]
         for p in list { byFolder[p.folderPath, default: []].append(p) }
 
         func childFolders(of parent: String) -> [String] {
-            allFolders.filter { folder in
+            folderPaths.filter { folder in
                 if let idx = folder.lastIndex(of: "/") {
                     return String(folder[..<idx]) == parent
                 } else {
@@ -196,9 +226,46 @@ class PlaylistStore: ObservableObject {
     func removePlaylist(id: String) {
         if let p = playlists.first(where: { $0.id == id }), p.isFromRekordbox {
             addToDeletedBlocklist(name: p.name, folderPath: p.folderPath)
+            if !deletedRekordboxPlaylists.contains(where: { $0.id == p.id }) {
+                deletedRekordboxPlaylists.insert(p, at: 0)
+                saveDeleted()
+            }
         }
         playlists.removeAll { $0.id == id }
         save()
+    }
+
+    func restoreDeletedPlaylist(id: String) {
+        guard let i = deletedRekordboxPlaylists.firstIndex(where: { $0.id == id }) else { return }
+        let p = deletedRekordboxPlaylists[i]
+        // Remove from blocklist so next import doesn't skip it
+        var bl = deletedBlocklist
+        bl.remove("\(p.name)||||\(p.folderPath)")
+        UserDefaults.standard.set(Array(bl), forKey: Self.deletedBlocklistKey)
+        // Restore folder path ancestry in explicit folders
+        if !p.folderPath.isEmpty {
+            var folders = explicitFolders
+            var path = p.folderPath
+            while !path.isEmpty {
+                folders.insert(path)
+                if let idx = path.lastIndex(of: "/") { path = String(path[..<idx]) } else { break }
+            }
+            explicitFolders = folders
+        }
+        // Put back into active playlists
+        if !playlists.contains(where: { $0.id == id }) {
+            playlists.append(p)
+            save()
+        }
+        deletedRekordboxPlaylists.remove(at: i)
+        saveDeleted()
+    }
+
+    func restoreDeletedFolder(path: String) {
+        let ids = deletedRekordboxPlaylists
+            .filter { $0.folderPath == path || $0.folderPath.hasPrefix(path + "/") }
+            .map(\.id)
+        for id in ids { restoreDeletedPlaylist(id: id) }
     }
 
     func removePlaylist(at offsets: IndexSet) {
@@ -329,6 +396,23 @@ class PlaylistStore: ObservableObject {
     }
 
     // MARK: – Persistence
+
+    private func saveDeleted() {
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        guard let data = try? enc.encode(deletedRekordboxPlaylists) else { return }
+        try? data.write(to: deletedFileURL, options: .atomic)
+    }
+
+    private func loadDeleted() {
+        guard FileManager.default.fileExists(atPath: deletedFileURL.path),
+              let data = try? Data(contentsOf: deletedFileURL) else { return }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        if let decoded = try? dec.decode([Playlist].self, from: data) {
+            deletedRekordboxPlaylists = decoded
+        }
+    }
 
     private func save() {
         let enc = JSONEncoder()

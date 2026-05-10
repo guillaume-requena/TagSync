@@ -66,18 +66,28 @@ private struct PlaylistSelectorNodeView: View {
     var body: some View {
         switch node {
         case .folder(_, let name, let children):
+            let hasTrack = subtreeContains(children, trackID: trackID)
             DisclosureGroup(isExpanded: $isExpanded) {
                 ForEach(children) { child in
                     PlaylistSelectorNodeView(node: child, trackID: trackID)
                 }
             } label: {
                 Label(name, systemImage: "folder.fill")
-                    .foregroundColor(.secondary)
+                    .foregroundColor(hasTrack ? .accentColor : .secondary)
                     .font(.subheadline)
             }
 
         case .playlist(let playlist):
             PlaylistSelectorRow(playlist: playlist, trackID: trackID)
+        }
+    }
+
+    private func subtreeContains(_ nodes: [PlaylistTreeNode], trackID: String) -> Bool {
+        nodes.contains { node in
+            switch node {
+            case .folder(_, _, let ch): return subtreeContains(ch, trackID: trackID)
+            case .playlist(let p):      return p.trackIDs.contains(trackID)
+            }
         }
     }
 }

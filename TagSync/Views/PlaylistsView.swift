@@ -12,15 +12,24 @@ struct PlaylistsView: View {
     var body: some View {
         NavigationView {
             Group {
-                if store.playlists.isEmpty && store.allFolderPaths.isEmpty {
+                if store.playlists.isEmpty && store.allFolderPaths.isEmpty && store.deletedRekordboxPlaylists.isEmpty {
                     emptyState
                 } else {
                     List {
                         ForEach(store.treeNodes) { node in
                             PlaylistTreeNodeView(node: node)
                         }
+                        if !store.deletedRekordboxPlaylists.isEmpty {
+                            Section {
+                                ForEach(store.deletedTreeNodes) { node in
+                                    DeletedTreeNodeView(node: node)
+                                }
+                            } header: {
+                                Text("Recently Deleted")
+                            }
+                        }
                     }
-                    .listStyle(.sidebar)
+                    .listStyle(.plain)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if player.isActive { MiniPlayerView() }
                     }
@@ -212,6 +221,77 @@ struct PlaylistRowView: View {
 
     private var iconColor: Color {
         playlist.isFromRekordbox ? .secondary : .green
+    }
+}
+
+// MARK: – Deleted tree node
+
+private struct DeletedTreeNodeView: View {
+    let node: PlaylistTreeNode
+    @State private var isExpanded = true
+
+    var body: some View {
+        switch node {
+        case .folder(let fid, let name, let children):
+            DisclosureGroup(isExpanded: $isExpanded) {
+                ForEach(children) { child in
+                    DeletedTreeNodeView(node: child)
+                }
+            } label: {
+                Label(name, systemImage: "folder.fill")
+                    .foregroundColor(.secondary)
+                    .font(.subheadline)
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button {
+                    PlaylistStore.shared.restoreDeletedFolder(path: fid)
+                } label: {
+                    Label("Restore", systemImage: "arrow.uturn.backward")
+                }
+                .tint(.green)
+            }
+
+        case .playlist(let playlist):
+            DeletedPlaylistRow(playlist: playlist)
+        }
+    }
+}
+
+// MARK: – Deleted playlist row
+
+struct DeletedPlaylistRow: View {
+    let playlist: Playlist
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.secondary.opacity(0.08))
+                Image(systemName: "trash")
+                    .foregroundColor(.secondary.opacity(0.5))
+                    .font(.body)
+            }
+            .frame(width: 36, height: 36)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(playlist.name)
+                    .font(.body)
+                    .foregroundColor(.secondary)
+                Text("\(playlist.trackIDs.count) track\(playlist.trackIDs.count == 1 ? "" : "s")")
+                    .font(.caption)
+                    .foregroundColor(.secondary.opacity(0.7))
+            }
+            Spacer()
+        }
+        .padding(.vertical, 2)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button {
+                PlaylistStore.shared.restoreDeletedPlaylist(id: playlist.id)
+            } label: {
+                Label("Restore", systemImage: "arrow.uturn.backward")
+            }
+            .tint(.green)
+        }
     }
 }
 

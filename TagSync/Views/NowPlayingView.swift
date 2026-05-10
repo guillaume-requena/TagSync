@@ -11,6 +11,7 @@ struct NowPlayingView: View {
     @State private var dragOffset: CGFloat   = 0
     @State private var showTagSheet          = false
     @State private var showMatchSheet        = false
+    @State private var showPlaylistSheet     = false
     @State private var matches: [TrackMatch] = []
     @State private var dragFraction: Double? = nil
     @State private var artworkSwipeOffset: CGFloat = 0
@@ -181,6 +182,14 @@ struct NowPlayingView: View {
                                                  ? .secondary : .accentColor)
                                 .clipShape(Capsule())
                         }
+                        Button { showPlaylistSheet = true } label: {
+                            Image(systemName: "music.note.list")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color(.systemGray5))
+                                .foregroundColor(.primary)
+                                .clipShape(Capsule())
+                        }
                         Button {
                             matches = computeMatches(for: track)
                             showMatchSheet = true
@@ -271,6 +280,11 @@ struct NowPlayingView: View {
                     .clipShape(Capsule())
                 }
                 .padding(.bottom, 20)
+            }
+        }
+        .sheet(isPresented: $showPlaylistSheet) {
+            if let track = nowPlayingTrack {
+                PlaylistSelectorSheet(trackID: track.id)
             }
         }
         .sheet(isPresented: $showTagSheet) {
