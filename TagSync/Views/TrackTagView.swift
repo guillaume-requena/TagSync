@@ -73,9 +73,9 @@ struct TrackTagView: View {
             // Metadata chips row: genre · label · bpm · key
             HStack(spacing: 6) {
                 if !track.genre.isEmpty || !tagStore.tags(for: track.id).genreOverride.isEmpty {
-                    let displayGenre = tagStore.tags(for: track.id).genreOverride.isEmpty
-                        ? track.genre
-                        : tagStore.tags(for: track.id).genreOverride
+                    let stored = tagStore.tags(for: track.id).genreOverride
+                    // Only treat as a real override when it differs from the original
+                    let displayGenre = (stored.isEmpty || stored == track.genre) ? track.genre : stored
                     metaChip(displayGenre, icon: "guitars")
                 }
                 let labelVal = tagStore.tags(for: track.id).labelOverride
@@ -176,7 +176,9 @@ struct TrackTagView: View {
     // MARK: – Genre section
 
     var genreSection: some View {
-        let override = tagStore.tags(for: track.id).genreOverride
+        let storedOverride = tagStore.tags(for: track.id).genreOverride
+        // A genre override only counts when it actually differs from the original
+        let override = (storedOverride.isEmpty || storedOverride == track.genre) ? "" : storedOverride
         let effectiveGenre = override.isEmpty ? track.genre : override
         let genres = MusicLibrary.shared.genreNames
 
@@ -240,6 +242,13 @@ struct TrackTagView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal)
         .padding(.top, 20)
+        .onAppear {
+            // Clear any stored override that's identical to the original —
+            // it means "same as original" and shouldn't be persisted as a change.
+            if !storedOverride.isEmpty && storedOverride == track.genre {
+                tagStore.setGenreOverride("", forTrack: track.id)
+            }
+        }
         .sheet(isPresented: $showGenrePicker) {
             GenrePickerSheet(
                 genres: genres,
