@@ -116,10 +116,10 @@ struct ChangesView: View {
                                     .foregroundColor(.secondary)
                                 // Changes chips
                                 FlowLayout(spacing: 4) {
-                                    ForEach(change.phoneTagsAdded, id: \.self) { tag in
+                                    ForEach(Array(change.phoneTagsAdded.enumerated()), id: \.offset) { _, tag in
                                         changeChip("+ \(tag)", color: .green)
                                     }
-                                    ForEach(change.rbTagsRemoved, id: \.self) { tag in
+                                    ForEach(Array(change.rbTagsRemoved.enumerated()), id: \.offset) { _, tag in
                                         changeChip("− \(tag)", color: .orange)
                                     }
                                     if change.hasRatingChange {
@@ -200,11 +200,12 @@ struct ChangesView: View {
 
                 // Tags added on phone: in category sets, NOT in rekordboxTags
                 var phoneAdded: [String] = []
+                var seenPhoneAdded: Set<String> = []
                 for catID in ["energy", "style", "components", "situation"] {
                     let inCat = tags[catID].filter { !tags.rekordboxTags.contains($0) }
-                    phoneAdded.append(contentsOf: inCat.sorted())
-                    for tag in inCat {
+                    for tag in inCat.sorted() {
                         catTagCounts[catID, default: [:]][tag, default: 0] += 1
+                        if seenPhoneAdded.insert(tag).inserted { phoneAdded.append(tag) }
                     }
                 }
 
