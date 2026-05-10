@@ -24,6 +24,7 @@
 		A016 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B016 /* MiniPlayerView.swift */; };
 		A017 /* ArtistListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B017 /* ArtistListView.swift */; };
 		A018 /* GenreListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B018 /* GenreListView.swift */; };
+		A026 /* LabelListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026 /* LabelListView.swift */; };
 		A019 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B019 /* NowPlayingView.swift */; };
 		A020 /* PlaybackProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B020 /* PlaybackProgress.swift */; };
 		A021 /* CamelotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B021 /* CamelotKey.swift */; };
@@ -57,6 +58,7 @@
 		B016 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
 		B017 /* ArtistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistListView.swift; sourceTree = "<group>"; };
 		B018 /* GenreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenreListView.swift; sourceTree = "<group>"; };
+		B026 /* LabelListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelListView.swift; sourceTree = "<group>"; };
 		B019 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		B025 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
 		PROD /* TagSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -129,6 +131,7 @@
 				B016 /* MiniPlayerView.swift */,
 				B017 /* ArtistListView.swift */,
 				B018 /* GenreListView.swift */,
+				B026 /* LabelListView.swift */,
 				B019 /* NowPlayingView.swift */,
 				B023 /* PlaylistSelectorSheet.swift */,
 				B024 /* PlaylistsView.swift */,
@@ -230,6 +233,7 @@
 				A016 /* MiniPlayerView.swift in Sources */,
 				A017 /* ArtistListView.swift in Sources */,
 				A018 /* GenreListView.swift in Sources */,
+				A026 /* LabelListView.swift in Sources */,
 				A019 /* NowPlayingView.swift in Sources */,
 				A020 /* PlaybackProgress.swift in Sources */,
 				A021 /* CamelotKey.swift in Sources */,

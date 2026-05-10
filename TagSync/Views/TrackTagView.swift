@@ -5,10 +5,12 @@ struct TrackTagView: View {
 
     @ObservedObject private var tagStore = TagStore.shared
     @ObservedObject private var tagDefs  = TagDefinitions.shared
+    @ObservedObject private var library  = MusicLibrary.shared
 
     @State private var addingToCategoryID: String? = nil
     @State private var newTagName = ""
-    @State private var showGenrePicker = false
+    @State private var showGenrePicker  = false
+    @State private var showLabelPicker  = false
 
     var body: some View {
         ScrollView {
@@ -16,6 +18,7 @@ struct TrackTagView: View {
                 trackHeader
                 ratingSection
                 genreSection
+                labelSection
                 ForEach(tagDefs.categories) { category in
                     TagSectionView(
                         category: category,
@@ -67,13 +70,17 @@ struct TrackTagView: View {
                         .lineLimit(1)
                 }
             }
-            // Metadata chips row: genre · bpm · key
+            // Metadata chips row: genre · label · bpm · key
             HStack(spacing: 6) {
                 if !track.genre.isEmpty || !tagStore.tags(for: track.id).genreOverride.isEmpty {
                     let displayGenre = tagStore.tags(for: track.id).genreOverride.isEmpty
                         ? track.genre
                         : tagStore.tags(for: track.id).genreOverride
                     metaChip(displayGenre, icon: "guitars")
+                }
+                let labelVal = tagStore.tags(for: track.id).labelOverride
+                if !labelVal.isEmpty {
+                    metaChip(labelVal, icon: "building.2")
                 }
                 let bpm = track.bpm > 0 ? track.bpm : tagStore.tags(for: track.id).bpm
                 if bpm > 0 {
@@ -241,6 +248,271 @@ struct TrackTagView: View {
             ) { selected in
                 tagStore.setGenreOverride(selected == track.genre ? "" : selected, forTrack: track.id)
             }
+        }
+    }
+
+    // MARK: – Label section
+
+    static let knownLabels: [String] = [
+        "240 KM/H", "2FAST4YOU", "39 Records", "9FINITY", "Afterlife", "atöm", "AURA",
+        "Basement Beats", "Body Language Berlin", "Get In Line", "Grüv", "Harmony Rec.",
+        "HATE", "Hess Publica", "High Hoops", "HOMODROP", "Hot Meal Records",
+        "Kalahari Oyster Cult", "Lumière Noire", "Maricas Records", "Molekül", "Musa",
+        "Mutual Rytm", "Punctuality", "Ritmo Fatale", "Rotten City Records", "Step Ball Chain",
+        "TETE VIDE", "Zone"
+    ]
+
+    var labelSection: some View {
+        let fileLabel      = library.trackLabels[track.id] ?? ""
+        let override       = tagStore.tags(for: track.id).labelOverride
+        let effectiveLabel = override.isEmpty ? fileLabel : override
+        let isOverride     = !override.isEmpty && override != fileLabel
+        let isKnown        = effectiveLabel.isEmpty || TrackTagView.knownLabels.contains(effectiveLabel)
+
+        // Picker list: known labels first, then any unknown label already on the track
+        var pickerLabels = TrackTagView.knownLabels
+        if !effectiveLabel.isEmpty && !TrackTagView.knownLabels.contains(effectiveLabel) {
+            pickerLabels.insert(effectiveLabel, at: 0)
+        }
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("LABEL")
+                    .font(.caption.bold())
+                    .foregroundColor(.secondary)
+                    .tracking(1)
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color(.tertiarySystemGroupedBackground))
+
+            VStack(spacing: 0) {
+                Button {
+                    showLabelPicker = true
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(effectiveLabel.isEmpty ? "—" : effectiveLabel)
+                                .font(.body)
+                                .foregroundColor(
+                                    effectiveLabel.isEmpty ? .primary
+                                    : isKnown ? .accentColor
+                                    : .orange
+                                )
+                            if !effectiveLabel.isEmpty && !isKnown {
+                                Text("unknown label — may be residual data")
+                                    .font(.caption2)
+                                    .foregroundColor(.orange.opacity(0.8))
+                            } else if isOverride {
+                                Text("override")
+                                    .font(.caption2)
+                                    .foregroundColor(.accentColor.opacity(0.7))
+                            } else if !fileLabel.isEmpty {
+                                Text("from file")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary.opacity(0.7))
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption)
+                            .foregroundColor(.accentColor)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                // Reset row: shown when an override is active and differs from file label
+                if isOverride {
+                    Divider().padding(.leading, 16)
+                    Button {
+                        tagStore.setLabelOverride("", forTrack: track.id)
+                    } label: {
+                        HStack {
+                            Text(fileLabel.isEmpty ? "Clear label" : "Reset to file label (\(fileLabel))")
+                                .font(.body)
+                                .foregroundColor(.red)
+                            Spacer()
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                } else if !fileLabel.isEmpty && override.isEmpty {
+                    // File label shown, user can clear/override it
+                } else if !override.isEmpty {
+                    Divider().padding(.leading, 16)
+                    Button {
+                        tagStore.setLabelOverride("", forTrack: track.id)
+                    } label: {
+                        HStack {
+                            Text("Clear label")
+                                .font(.body)
+                                .foregroundColor(.red)
+                            Spacer()
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+        .padding(.top, 20)
+        .sheet(isPresented: $showLabelPicker) {
+            LabelPickerSheet(
+                labels: pickerLabels,
+                current: effectiveLabel
+            ) { selected in
+                // No override needed if user picks what file already says
+                tagStore.setLabelOverride(selected == fileLabel ? "" : selected, forTrack: track.id)
+            }
+        }
+    }
+}
+
+// MARK: – Label picker sheet
+
+struct LabelPickerSheet: View {
+    let labels: [String]
+    let current: String
+    let onSelect: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var showAddAlert = false
+    @State private var newLabelName = ""
+
+    private var filtered: [String] {
+        search.isEmpty ? labels : labels.filter { $0.localizedCaseInsensitiveContains(search) }
+    }
+
+    private var withArtwork:    [String] { filtered.filter {  TrackTagView.knownLabels.contains($0) } }
+    private var withoutArtwork: [String] { filtered.filter { !TrackTagView.knownLabels.contains($0) } }
+
+    @ViewBuilder
+    private func labelRow(_ label: String) -> some View {
+        Button {
+            onSelect(label)
+            dismiss()
+        } label: {
+            HStack(spacing: 12) {
+                LabelArtworkView(labelName: label, size: 32)
+                Text(label)
+                    .foregroundColor(TrackTagView.knownLabels.contains(label) ? .primary : .orange)
+                Spacer()
+                if label == current {
+                    Image(systemName: "checkmark")
+                        .foregroundColor(.accentColor)
+                        .font(.system(size: 14, weight: .semibold))
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationView {
+            List {
+                if !withArtwork.isEmpty {
+                    Section {
+                        ForEach(withArtwork, id: \.self) { labelRow($0) }
+                    }
+                }
+                if !withoutArtwork.isEmpty {
+                    Section("Other") {
+                        ForEach(withoutArtwork, id: \.self) { labelRow($0) }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: "Search labels")
+            .navigationTitle("Select Label")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        newLabelName = search
+                        showAddAlert = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .alert("Add label", isPresented: $showAddAlert) {
+                TextField("Label name", text: $newLabelName)
+                Button("Add") {
+                    let name = newLabelName.trimmingCharacters(in: .whitespaces)
+                    if !name.isEmpty {
+                        onSelect(name)
+                        dismiss()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+        }
+    }
+}
+
+// MARK: – Label artwork view
+
+struct LabelArtworkView: View {
+    let labelName: String
+    let size: CGFloat
+
+    // Maps known label names → asset names under "Labels/" namespace
+    private static let assetNames: [String: String] = [
+        "240 KM/H":            "Labels/240KMH",
+        "2FAST4YOU":           "Labels/2FAST4YOU",
+        "Afterlife":           "Labels/Afterlife",
+        "Body Language Berlin":"Labels/BodyLanguageBerlin",
+        "Hess Publica":        "Labels/HessPublica",
+        "TETE VIDE":           "Labels/TETEVIDE",
+        "Maricas Records":     "Labels/MaricasRecords",
+        "Molekül":             "Labels/Molekul",
+        "atöm":                "Labels/Atom",
+        "Kalahari Oyster Cult":"Labels/KalahariOysterCult",
+        "Get In Line":         "Labels/GetInLine",
+        "9FINITY":             "Labels/9FINITY",
+        "Punctuality":         "Labels/Punctuality",
+        "HOMODROP":            "Labels/HOMODROP",
+        "Step Ball Chain":     "Labels/StepBallChain",
+        "Musa":                "Labels/Musa",
+        "Lumière Noire":       "Labels/LumiereNoire",
+        "Ritmo Fatale":        "Labels/RitmoFatale",
+        "Mutual Rytm":         "Labels/MutualRytm",
+        "AURA":                "Labels/AURA",
+        "High Hoops":          "Labels/HighHoops",
+        "39 Records":          "Labels/39Records",
+        "HATE":                "Labels/HATE",
+        "Harmony Rec.":        "Labels/HarmonyRec",
+        "Basement Beats":      "Labels/BasementBeats",
+        "Grüv":                "Labels/GRUV",
+        "Zone":                "Labels/Zone",
+        "Hot Meal Records":    "Labels/HotMealRecords",
+        "Rotten City Records": "Labels/RottenCityRecords"
+    ]
+
+    var body: some View {
+        if let assetName = Self.assetNames[labelName],
+           let uiImage = UIImage(named: assetName) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.2))
+        } else {
+            ZStack {
+                Color.purple.opacity(0.15)
+                Image(systemName: "building.2")
+                    .foregroundColor(.purple.opacity(0.5))
+                    .font(.system(size: size * 0.4))
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2))
         }
     }
 }
@@ -431,7 +703,8 @@ struct TagRowView: View {
                         showDelete = false
                     }
             } else {
-                if isCustom {
+                // "iPhone only" only while the tag hasn't been synced to Rekordbox yet
+                if isCustom && state == .phone {
                     Text("iPhone only")
                         .font(.caption2)
                         .foregroundColor(.secondary.opacity(0.7))

@@ -18,9 +18,13 @@ struct MainTabView: View {
                 .tabItem { Label("Genres", systemImage: "music.quarternote.3") }
                 .tag(2)
 
+            LabelListView()
+                .tabItem { Label("Labels", systemImage: "building.2") }
+                .tag(3)
+
             PlaylistsView()
                 .tabItem { Label("Playlists", systemImage: "list.bullet.rectangle.portrait") }
-                .tag(3)
+                .tag(4)
         }
         .fullScreenCover(isPresented: $player.showNowPlaying) {
             NowPlayingView()

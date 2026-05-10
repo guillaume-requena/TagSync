@@ -1,6 +1,7 @@
 import Foundation
 import MediaPlayer
 import UIKit
+import AVFoundation
 
 // MARK: – Library warnings
 
@@ -62,6 +63,15 @@ class MusicLibrary: ObservableObject {
     // Raw MPMediaItems for playback
     private(set) var mediaItems: [String: MPMediaItem] = [:]
 
+    /// Labels read from file metadata (TPUB / Publisher), keyed by track ID.
+    /// Populated immediately from disk cache, then refreshed by background scan.
+    @Published private(set) var trackLabels: [String: String] = [:]
+
+    private let labelCacheURL: URL = {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return docs.appendingPathComponent("tagsync_labels_cache.json")
+    }()
+
     // Artwork cache — avoids re-decoding the same image per row
     private let artworkCache = NSCache<NSString, UIImage>()
 
@@ -71,12 +81,85 @@ class MusicLibrary: ObservableObject {
     func tracks(forGenre  genre:  String) -> [Track] { tracksByGenre[genre]   ?? [] }
     func mediaItem(for track: Track)      -> MPMediaItem? { mediaItems[track.id] }
 
+    /// Effective label for a track: TagStore override if set, otherwise file metadata label.
+    func effectiveLabel(for track: Track, tagStore: TagStore) -> String {
+        let override = tagStore.tags(for: track.id).labelOverride
+        return override.isEmpty ? (trackLabels[track.id] ?? "") : override
+    }
+
+    /// Tracks grouped by their effective label (override wins over file metadata).
+    func tracksByEffectiveLabel(tagStore: TagStore) -> [String: [Track]] {
+        var result: [String: [Track]] = [:]
+        for track in tracks {
+            let label = effectiveLabel(for: track, tagStore: tagStore)
+            guard !label.isEmpty else { continue }
+            result[label, default: []].append(track)
+        }
+        return result
+    }
+
     func artwork(for track: Track, size: CGSize = CGSize(width: 120, height: 120)) -> UIImage? {
         let key = "\(track.id)-\(Int(size.width))" as NSString
         if let cached = artworkCache.object(forKey: key) { return cached }
-        guard let img = mediaItems[track.id]?.artwork?.image(at: size) else { return nil }
+        guard let item = mediaItems[track.id],
+              let img  = item.artwork?.image(at: size) else { return nil }
         artworkCache.setObject(img, forKey: key)
         return img
+    }
+
+    // MARK: – File label reading
+
+    /// Wipes the on-disk cache and triggers a fresh AVAsset scan.
+    func rescanFileLabels() {
+        try? FileManager.default.removeItem(at: labelCacheURL)
+        trackLabels = [:]
+        loadFileLabels(mediaMap: mediaItems, tracks: tracks)
+    }
+
+    private func loadFileLabels(mediaMap: [String: MPMediaItem], tracks: [Track]) {
+        // Populate from disk cache immediately so labels appear without waiting
+        if let data    = try? Data(contentsOf: labelCacheURL),
+           let cached  = try? JSONDecoder().decode([String: String].self, from: data) {
+            trackLabels = cached
+        }
+
+        let cacheURL = labelCacheURL
+        Task.detached(priority: .utility) { [weak self] in
+            var labels: [String: String] = [:]
+            for track in tracks {
+                guard let item = mediaMap[track.id],
+                      let url = item.assetURL else { continue }
+                let asset = AVURLAsset(url: url)
+                guard let metadata = try? await asset.load(.metadata) else { continue }
+                // Try common key first (works across MP3/MP4/AIFF)
+                for metaItem in metadata {
+                    if metaItem.commonKey == .commonKeyPublisher,
+                       let val = try? await metaItem.load(.stringValue) {
+                        let trimmed = val.trimmingCharacters(in: .whitespaces)
+                        if !trimmed.isEmpty { labels[track.id] = trimmed; break }
+                    }
+                }
+                // Fallback: ID3 TPUB frame
+                if labels[track.id] == nil {
+                    for metaItem in metadata where metaItem.keySpace == .id3 {
+                        if let key = metaItem.key as? String, key == "TPUB",
+                           let val = try? await metaItem.load(.stringValue) {
+                            let trimmed = val.trimmingCharacters(in: .whitespaces)
+                            if !trimmed.isEmpty { labels[track.id] = trimmed; break }
+                        }
+                    }
+                }
+            }
+            // Persist to disk for next launch
+            if let data = try? JSONEncoder().encode(labels) {
+                try? data.write(to: cacheURL, options: .atomic)
+            }
+            let result = labels
+            await MainActor.run { [weak self] in
+                self?.trackLabels = result
+                print("[MusicLibrary] Scanned file labels for \(result.count) track(s)")
+            }
+        }
     }
 
     // MARK: – Auth & load
@@ -189,6 +272,8 @@ class MusicLibrary: ObservableObject {
                 TagStore.shared.resolveImportedKeys(using: tracks)
                 // Import Rekordbox playlists if a fresh import file is present
                 PlaylistStore.shared.resolveImportedPlaylists(using: tracks)
+                // Read Publisher/Label from file metadata in the background
+                self?.loadFileLabels(mediaMap: mediaMap, tracks: tracks)
             }
         }
     }
