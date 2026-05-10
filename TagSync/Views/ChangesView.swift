@@ -212,9 +212,13 @@ struct ChangesView: View {
                 let allActive = tags.energy.union(tags.style).union(tags.components).union(tags.situation)
                 let rbRemoved = tags.rekordboxTags.filter { !allActive.contains($0) }.sorted()
 
-                let hasRating = tags.rating > 0
+                // Only flag rating when it genuinely differs from what the Music library has
+                let hasRating = tags.rating > 0 && tags.rating != track.libraryRating
+                // Only flag genre override when it actually differs from the track's genre
+                let genreChange = tags.genreOverride.isEmpty || tags.genreOverride == track.genre
+                    ? "" : tags.genreOverride
 
-                guard !phoneAdded.isEmpty || !rbRemoved.isEmpty || hasRating || !tags.genreOverride.isEmpty
+                guard !phoneAdded.isEmpty || !rbRemoved.isEmpty || hasRating || !genreChange.isEmpty
                 else { continue }
 
                 trackChanges.append(.init(
@@ -223,7 +227,7 @@ struct ChangesView: View {
                     phoneTagsAdded: phoneAdded,
                     rbTagsRemoved:  rbRemoved,
                     hasRatingChange: hasRating,
-                    genreOverride:  tags.genreOverride
+                    genreOverride:  genreChange
                 ))
             }
 
