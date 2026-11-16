@@ -32,6 +32,8 @@
 		A024 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B024 /* PlaylistsView.swift */; };
 		A025 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B025 /* ChangesView.swift */; };
 		A026 /* LabelListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026 /* LabelListView.swift */; };
+		A027 /* BridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B027 /* BridgeClient.swift */; };
+		A028 /* SyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B028 /* SyncView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -61,6 +63,8 @@
 		B024 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
 		B025 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
 		B026 /* LabelListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelListView.swift; sourceTree = "<group>"; };
+		B027 /* BridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeClient.swift; sourceTree = "<group>"; };
+		B028 /* SyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncView.swift; sourceTree = "<group>"; };
 		PROD /* TagSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -103,6 +107,7 @@
 				B003 /* TagDefinitions.swift */,
 				B004 /* Track.swift */,
 				B005 /* TagStore.swift */,
+				B027 /* BridgeClient.swift */,
 				B006 /* MusicLibrary.swift */,
 				B014 /* PlayerController.swift */,
 				B020 /* PlaybackProgress.swift */,
@@ -136,6 +141,7 @@
 				B023 /* PlaylistSelectorSheet.swift */,
 				B024 /* PlaylistsView.swift */,
 				B025 /* ChangesView.swift */,
+				B028 /* SyncView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -241,6 +247,8 @@
 				A023 /* PlaylistSelectorSheet.swift in Sources */,
 				A024 /* PlaylistsView.swift in Sources */,
 				A025 /* ChangesView.swift in Sources */,
+				A027 /* BridgeClient.swift in Sources */,
+				A028 /* SyncView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

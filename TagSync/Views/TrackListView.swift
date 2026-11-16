@@ -116,6 +116,7 @@ struct TrackListContent: View {
     @State private var filterTags:   Set<String> = []
     @State private var showExportSheet       = false
     @State private var showChangesSheet      = false
+    @State private var showSyncSheet         = false
     @State private var sortOrder: TrackSortOrder = .bpm
     @State private var cachedSorted: [Track]     = []
     @State private var tagSheetTrack:        Track? = nil
@@ -286,6 +287,9 @@ struct TrackListContent: View {
                             Image(systemName: "arrow.up.arrow.down")
                         }
                     }
+                    Button { showSyncSheet = true } label: {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                    }
                     Button { showChangesSheet = true } label: {
                         Image(systemName: "list.bullet.clipboard")
                     }
@@ -296,6 +300,7 @@ struct TrackListContent: View {
             }
         }
         .sheet(isPresented: $showChangesSheet) { ChangesView() }
+        .sheet(isPresented: $showSyncSheet) { SyncView() }
         .sheet(isPresented: $showExportSheet) { ExportView(tracks: tracks) }
         .sheet(item: $tagSheetTrack)      { track in NavigationView { TrackTagView(track: track) } }
         .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }

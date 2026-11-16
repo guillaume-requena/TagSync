@@ -42,7 +42,35 @@ struct TrackTags: Codable {
     var genreOverride: String = ""
     var labelOverride: String = ""
 
+    // ── Rekordbox baseline (filled by the Wi-Fi bridge) ─────────────────────
+    /// Rekordbox tags the user switched off on the phone, by category id.
+    /// Sent to the bridge as removals, then cleared once Rekordbox no longer has them.
+    var removedRekordboxTags: [String: Set<String>] = [:]
+    /// Last known Rekordbox values — used to tell phone edits from Rekordbox state.
+    var rekordboxRating: Int    = 0
+    var rekordboxGenre:  String = ""
+    var rekordboxLabel:  String = ""
+
     // MARK: Helpers
+
+    var hasPendingRemovals: Bool { removedRekordboxTags.values.contains { !$0.isEmpty } }
+
+    /// Switch off a Rekordbox tag on the phone and remember it so the bridge can remove it.
+    mutating func removeRekordboxTag(_ tag: String, categoryID: String) {
+        self[categoryID].remove(tag)
+        if rekordboxTags.remove(tag) != nil {
+            removedRekordboxTags[categoryID, default: []].insert(tag)
+        }
+    }
+
+    /// Switch a tag on. If it was a Rekordbox tag removed earlier, just undo the removal.
+    mutating func addTag(_ tag: String, categoryID: String) {
+        self[categoryID].insert(tag)
+        if removedRekordboxTags[categoryID]?.remove(tag) != nil {
+            rekordboxTags.insert(tag)
+            if removedRekordboxTags[categoryID]?.isEmpty == true { removedRekordboxTags[categoryID] = nil }
+        }
+    }
 
     func state(of tag: String) -> TagState {
         let active = energy.contains(tag) || style.contains(tag)
@@ -67,6 +95,8 @@ struct TrackTags: Codable {
         !energy.isEmpty || !style.isEmpty || !components.isEmpty || !situation.isEmpty
         || rating > 0 || !key.isEmpty || bpm > 0 || !rekordboxTags.isEmpty
         || !genreOverride.isEmpty || !labelOverride.isEmpty
+        || hasPendingRemovals || rekordboxRating > 0
+        || !rekordboxGenre.isEmpty || !rekordboxLabel.isEmpty
     }
 
     var totalCount: Int {
@@ -121,9 +151,17 @@ struct TrackTags: Codable {
         rekordboxTags = (try? c.decodeIfPresent(Set<String>.self, forKey: .rekordboxTags)) ?? []
         genreOverride = (try? c.decodeIfPresent(String.self,      forKey: .genreOverride)) ?? ""
         labelOverride = (try? c.decodeIfPresent(String.self,      forKey: .labelOverride)) ?? ""
+        removedRekordboxTags = (try? c.decodeIfPresent([String: Set<String>].self,
+                                                       forKey: .removedRekordboxTags)) ?? [:]
+        rekordboxRating = (try? c.decodeIfPresent(Int.self,       forKey: .rekordboxRating)) ?? 0
+        rekordboxGenre  = (try? c.decodeIfPresent(String.self,    forKey: .rekordboxGenre))  ?? ""
+        rekordboxLabel  = (try? c.decodeIfPresent(String.self,    forKey: .rekordboxLabel))  ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
         case energy, style, components, situation, rating, key, bpm, rekordboxTags, genreOverride, labelOverride
+        case removedRekordboxTags, rekordboxRating
+        // The bridge's /library payload calls these "genre" / "label".
+        case rekordboxGenre = "genre", rekordboxLabel = "label"
     }
 }

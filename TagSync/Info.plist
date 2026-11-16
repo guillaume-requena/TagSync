@@ -20,6 +20,17 @@
 	<string>6.0</string>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>TagSync needs access to your music library to display your iTunes-synced tracks and let you tag them.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>TagSync connects to the TagSync bridge on your Mac to sync tags with Rekordbox.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_tagsync._tcp</string>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

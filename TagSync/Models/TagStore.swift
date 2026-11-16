@@ -27,12 +27,11 @@ class TagStore: ObservableObject {
         var t = tags(for: trackID)
         if t[categoryID].contains(tag) {
             // Tap the active tag → deselect
-            t[categoryID].remove(tag)
-            t.rekordboxTags.remove(tag)
+            t.removeRekordboxTag(tag, categoryID: categoryID)
         } else {
             // Clear all current selections in this category, then select the new tag
-            for existing in t[categoryID] { t.rekordboxTags.remove(existing) }
-            t[categoryID] = [tag]
+            for existing in t[categoryID] { t.removeRekordboxTag(existing, categoryID: categoryID) }
+            t.addTag(tag, categoryID: categoryID)
         }
         tagMap[trackID] = t.hasPersistableData ? t : nil
         save()
@@ -42,14 +41,12 @@ class TagStore: ObservableObject {
         var t = tags(for: trackID)
         switch t.state(of: tag) {
         case .none:
-            t[categoryID].insert(tag)          // becomes .phone
+            t.addTag(tag, categoryID: categoryID)  // .phone (or back to .rekordbox if it was removed)
         case .phone:
             t[categoryID].remove(tag)          // becomes .none
         case .rekordbox:
-            // Treat like a phone tag being toggled off → fully remove it.
-            // It will come back green+RB on next Rekordbox import.
-            t[categoryID].remove(tag)
-            t.rekordboxTags.remove(tag)        // becomes .none
+            // Remove it and remember the removal so the Wi-Fi bridge deletes it in Rekordbox.
+            t.removeRekordboxTag(tag, categoryID: categoryID)
         case .removedFromRekordbox:
             // Legacy state — restore to active (shouldn't be reachable in new UI)
             t[categoryID].insert(tag)
@@ -126,36 +123,7 @@ class TagStore: ObservableObject {
                 $0.artist.lowercased() == importArtist
             }) else { continue }
 
-            var merged = tagMap[match.id] ?? TrackTags()
-
-            // Use the same merge logic as load() — snapshot OLD rekordboxTags first
-            // so the "was previously removed by user" check is correct.
-            let previousRBTags = merged.rekordboxTags
-            merged.rekordboxTags = importedTags.rekordboxTags
-
-            // Purge tags Rekordbox has since removed (only RB-originated ones)
-            let droppedByRekordbox = previousRBTags.subtracting(importedTags.rekordboxTags)
-            merged.energy.subtract(droppedByRekordbox)
-            merged.style.subtract(droppedByRekordbox)
-            merged.components.subtract(droppedByRekordbox)
-            merged.situation.subtract(droppedByRekordbox)
-
-            let wasRemovedByUser: (String) -> Bool = { tag in
-                previousRBTags.contains(tag)
-                && !merged.energy.contains(tag)
-                && !merged.style.contains(tag)
-                && !merged.components.contains(tag)
-                && !merged.situation.contains(tag)
-            }
-            for tag in importedTags.energy     { if !wasRemovedByUser(tag) { merged.energy.insert(tag) } }
-            for tag in importedTags.style      { if !wasRemovedByUser(tag) { merged.style.insert(tag) } }
-            for tag in importedTags.components { if !wasRemovedByUser(tag) { merged.components.insert(tag) } }
-            for tag in importedTags.situation  { if !wasRemovedByUser(tag) { merged.situation.insert(tag) } }
-
-            if importedTags.rating > 0 && merged.rating == 0 { merged.rating = importedTags.rating }
-            if !importedTags.key.isEmpty { merged.key = importedTags.key }
-            if importedTags.bpm > 0 { merged.bpm = importedTags.bpm }
-
+            let merged = Self.merge(rekordbox: importedTags, into: tagMap[match.id] ?? TrackTags())
             toAdd.append((match.id, merged))
             toRemove.append(key)
         }
@@ -166,6 +134,104 @@ class TagStore: ObservableObject {
         objectWillChange.send()
         save()
         print("[TagStore] Resolved \(toRemove.count) imported track(s) to persistent IDs")
+    }
+
+    /// Merge one Rekordbox entry (from an import file or the Wi-Fi bridge) into the phone's tags.
+    /// `safe`: never delete a phone tag because Rekordbox lacks it — keep it as a phone tag
+    /// (so it gets pushed) instead. Used for the first bridge sync, when the phone's idea of
+    /// "this tag came from Rekordbox" may be wrong (old CSV/marker workflow).
+    static func merge(rekordbox incoming: TrackTags, into existing: TrackTags, safe: Bool = false) -> TrackTags {
+        var merged = existing
+
+        // Removals the user made on the phone that Rekordbox still has → keep them pending.
+        // Removals Rekordbox no longer has → done, forget them.
+        var pending: [String: Set<String>] = [:]
+        for (cat, tags) in merged.removedRekordboxTags {
+            let still = tags.intersection(incoming.rekordboxTags)
+            if !still.isEmpty { pending[cat] = still }
+        }
+        merged.removedRekordboxTags = pending
+        let pendingAll = pending.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+
+        // Snapshot OLD rekordboxTags first so the "was previously removed by user" check is correct.
+        let previousRBTags = merged.rekordboxTags
+        merged.rekordboxTags = incoming.rekordboxTags.subtracting(pendingAll)
+
+        // Purge tags Rekordbox has since removed (only RB-originated ones) — unless safe mode,
+        // where they stay active as phone tags.
+        let droppedByRekordbox = previousRBTags.subtracting(incoming.rekordboxTags)
+        if !safe {
+            merged.energy.subtract(droppedByRekordbox)
+            merged.style.subtract(droppedByRekordbox)
+            merged.components.subtract(droppedByRekordbox)
+            merged.situation.subtract(droppedByRekordbox)
+        }
+
+        let wasRemovedByUser: (String) -> Bool = { tag in
+            pendingAll.contains(tag)
+            || (previousRBTags.contains(tag)
+                && !merged.energy.contains(tag)
+                && !merged.style.contains(tag)
+                && !merged.components.contains(tag)
+                && !merged.situation.contains(tag))
+        }
+        for tag in incoming.energy     { if !wasRemovedByUser(tag) { merged.energy.insert(tag) } }
+        for tag in incoming.style      { if !wasRemovedByUser(tag) { merged.style.insert(tag) } }
+        for tag in incoming.components { if !wasRemovedByUser(tag) { merged.components.insert(tag) } }
+        for tag in incoming.situation  { if !wasRemovedByUser(tag) { merged.situation.insert(tag) } }
+
+        // Rating: follow Rekordbox unless the phone has its own edit on top of the last known value.
+        if merged.rating == 0 || merged.rating == merged.rekordboxRating {
+            if incoming.rating > 0 || merged.rekordboxRating > 0 { merged.rating = incoming.rating }
+        }
+        merged.rekordboxRating = incoming.rating
+
+        if !incoming.rekordboxGenre.isEmpty { merged.rekordboxGenre = incoming.rekordboxGenre }
+        if !incoming.rekordboxLabel.isEmpty { merged.rekordboxLabel = incoming.rekordboxLabel }
+        if !incoming.key.isEmpty { merged.key = incoming.key }
+        if incoming.bpm > 0 { merged.bpm = incoming.bpm }
+        return merged
+    }
+
+    // MARK: – Wi-Fi bridge
+
+    /// Merge a /library payload from the bridge. Keys are "Title|||Artist" as in Rekordbox.
+    /// Returns the number of phone tracks that were matched.
+    @discardableResult
+    func applyBridgeLibrary(_ library: [String: TrackTags], tracksByTitleArtist: [String: Track],
+                            safe: Bool) -> Int {
+        var matched = 0
+        for (key, incoming) in library {
+            guard let track = tracksByTitleArtist[key.lowercased()] else { continue }
+            let merged = Self.merge(rekordbox: incoming, into: tags(for: track.id), safe: safe)
+            tagMap[track.id] = merged.hasPersistableData ? merged : nil
+            matched += 1
+        }
+        save()
+        return matched
+    }
+
+    /// Phone edits Rekordbox doesn't have yet, in the bridge's POST /changes format.
+    func bridgeChanges(tracks: [Track]) -> [BridgeChange] {
+        let categories = ["energy", "style", "components", "situation"]
+        var changes: [BridgeChange] = []
+        for track in tracks {
+            guard let t = tagMap[track.id] else { continue }
+            var change = BridgeChange(title: track.title, artist: track.artist)
+            for cat in categories {
+                for tag in t[cat].subtracting(t.rekordboxTags).sorted() {
+                    change.addTags.append(.init(category: cat, name: tag))
+                }
+                for tag in (t.removedRekordboxTags[cat] ?? []).sorted() {
+                    change.removeTags.append(.init(category: cat, name: tag))
+                }
+            }
+            if t.rating > 0 && t.rating != t.rekordboxRating { change.rating = t.rating }
+            if !t.genreOverride.isEmpty && t.genreOverride != t.rekordboxGenre { change.genre = t.genreOverride }
+            if !t.labelOverride.isEmpty && t.labelOverride != t.rekordboxLabel { change.label = t.labelOverride }
+            if !change.isEmpty { changes.append(change) }
+        }
+        return changes
     }
 
     // MARK: – Export CSV
@@ -203,11 +269,14 @@ class TagStore: ObservableObject {
         let allActive = t.energy.union(t.style).union(t.components).union(t.situation)
         if !allActive.subtracting(t.rekordboxTags).isEmpty { return true }
         // Rating override that actually differs from the Music library value
-        if t.rating > 0 && t.rating != track.libraryRating { return true }
+        if t.rating > 0 && t.rating != track.libraryRating && t.rating != t.rekordboxRating { return true }
         // Genre override that isn't just repeating the track's existing genre
-        if !t.genreOverride.isEmpty && t.genreOverride != track.genre { return true }
-        // Any label override is always a change (not tracked in the library)
-        if !t.labelOverride.isEmpty { return true }
+        if !t.genreOverride.isEmpty && t.genreOverride != track.genre
+            && t.genreOverride != t.rekordboxGenre { return true }
+        // Label override that Rekordbox doesn't already have
+        if !t.labelOverride.isEmpty && t.labelOverride != t.rekordboxLabel { return true }
+        // Rekordbox tags removed on the phone, not yet removed in Rekordbox
+        if t.hasPendingRemovals { return true }
         return false
     }
 
@@ -216,6 +285,25 @@ class TagStore: ObservableObject {
     }
 
     // MARK: – Persistence
+
+    /// Copy tagsync_tags.json to Documents/Backups/ (visible in Files / Finder). Keeps the last 20.
+    @discardableResult
+    func backup(reason: String) -> URL? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return nil }
+        let dir = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        let dest = dir.appendingPathComponent("tagsync_tags.\(stamp).\(reason).json")
+        do { try fm.copyItem(at: fileURL, to: dest) } catch {
+            print("[TagStore] Backup failed: \(error)"); return nil
+        }
+        let all = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("tagsync_tags.") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for old in all.dropLast(20) { try? fm.removeItem(at: old) }
+        return dest
+    }
 
     private func save() {
         do {

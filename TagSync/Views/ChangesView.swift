@@ -211,12 +211,17 @@ struct ChangesView: View {
 
                 // Tags removed from RB: in rekordboxTags but NOT in any category set
                 let allActive = tags.energy.union(tags.style).union(tags.components).union(tags.situation)
-                let rbRemoved = tags.rekordboxTags.filter { !allActive.contains($0) }.sorted()
+                // plus Rekordbox tags removed on the phone and waiting for the Wi-Fi bridge.
+                let pendingRemoved = tags.removedRekordboxTags.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+                let rbRemoved = tags.rekordboxTags.filter { !allActive.contains($0) }
+                    .union(pendingRemoved).sorted()
 
-                // Only flag rating when it genuinely differs from what the Music library has
+                // Only flag rating when it differs from both the Music library and Rekordbox
                 let hasRating = tags.rating > 0 && tags.rating != track.libraryRating
-                // Only flag genre override when it actually differs from the track's genre
+                    && tags.rating != tags.rekordboxRating
+                // Only flag genre override when it differs from the track's genre and Rekordbox's
                 let genreChange = tags.genreOverride.isEmpty || tags.genreOverride == track.genre
+                    || tags.genreOverride == tags.rekordboxGenre
                     ? "" : tags.genreOverride
 
                 guard !phoneAdded.isEmpty || !rbRemoved.isEmpty || hasRating || !genreChange.isEmpty

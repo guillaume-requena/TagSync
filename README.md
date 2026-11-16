@@ -124,7 +124,23 @@ python3 tagsync_to_itunes.py --csv data/tagsync_export.csv --xml data/rekordbox.
 
 `tagsync_bridge.py` is a small server on your Mac that reads and writes the Rekordbox
 database directly. It replaces the XML export, the Finder copy and the AirDrop/CSV steps.
-iPhone support is coming in phase 2; for now you can drive it with `curl`.
+
+### On the iPhone
+
+Tap the **⟳ sync button** in the Tracks toolbar. Enter the token once; the app finds your Mac
+automatically (same Wi-Fi), or you can type its IP address. **Sync now**:
+
+1. backs up your phone tags to **Files › TagSync › Backups** (last 20 kept),
+2. sends your phone edits — added tags, removed Rekordbox tags, rating, genre, label
+   (**Edits to send** shows exactly what will go out),
+3. pulls tags, BPM, key and playlists back from Rekordbox.
+
+Your phone edits are never overwritten by a pull: phone-added tags stay, a rating or
+genre/label you changed on the phone wins over Rekordbox's value. The **first sync** is extra
+careful — a tag the phone believes came from Rekordbox but Rekordbox doesn't have is kept and
+sent to Rekordbox instead of deleted.
+
+### On the Mac
 
 ```bash
 python3 tagsync_bridge.py            # listens on port 8765, advertised on Bonjour as _tagsync._tcp
@@ -136,8 +152,8 @@ Every endpoint except `/status` needs the header `X-TagSync-Token: <token>`.
 | Endpoint | What it does |
 |----------|--------------|
 | `GET /status` | Is Rekordbox open? How many changes are pending? Result of the last write |
-| `GET /library` | `tags` + `playlists` in the same format as the import JSON files, plus the real My Tags from the database and the catalog of available tags |
-| `POST /changes` | Queue phone edits: `{"changes":[{"title","artist","addTags":[{"category":"style","name":"Dark"}],"removeTags":[…],"rating":4,"genre":"Techno"}]}` |
+| `GET /library` | `tags` + `playlists` in the same format as the import JSON files, plus the real My Tags from the database and the catalog of available tags. Changes still waiting in the queue are already included, so the phone sees a consistent state |
+| `POST /changes` | Queue phone edits: `{"changes":[{"title","artist","addTags":[{"category":"style","name":"Dark"}],"removeTags":[…],"rating":4,"genre":"Techno","label":"Intec"}]}` |
 | `POST /apply` | Write the queue now (returns 409 if Rekordbox is open) |
 | `GET /changes`, `GET /history` | Pending queue and past write results |
 
@@ -146,11 +162,12 @@ Every endpoint except `/status` needs the header `X-TagSync-Token: <token>`.
 - Writes are **queued and applied automatically within ~10 s of Rekordbox being closed**.
 - Each write first backs up `master.db` to `data/backups/`, keeping the last 10 copies.
 
-Unlike `rekordbox_write_mytags.py`, the bridge also **removes** tags and writes **rating** and **genre**.
+Unlike `rekordbox_write_mytags.py`, the bridge also **removes** tags and writes **rating**, **genre** and **label**.
 Tracks it can't match (by Title + Artist) are reported in `/history` and dropped from the queue.
 
 To try it without touching your real library, copy `master.db` and `masterPlaylists6.xml`
-from `~/Library/Pioneer/rekordbox/` into a folder, then run:
+from `~/Library/Pioneer/rekordbox/` into a folder, then run the command below. The bridge
+prints the database it opened and refuses to start if it isn't the copy.
 
 ```bash
 python3 tagsync_bridge.py --db-dir /path/to/copy --data-dir /path/to/scratch

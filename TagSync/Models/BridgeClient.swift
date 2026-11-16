@@ -1,0 +1,268 @@
+import Foundation
+import Network
+
+// MARK: – Wire format (matches tagsync_bridge.py)
+
+struct BridgeChange: Codable, Identifiable {
+    struct Tag: Codable, Hashable { let category: String; let name: String }
+
+    var id: String { "\(title)|||\(artist)" }
+    let title: String
+    let artist: String
+    var addTags:    [Tag] = []
+    var removeTags: [Tag] = []
+    var rating: Int?    = nil
+    var genre:  String? = nil
+    var label:  String? = nil
+
+    init(title: String, artist: String) { self.title = title; self.artist = artist }
+
+    var isEmpty: Bool {
+        addTags.isEmpty && removeTags.isEmpty && rating == nil && genre == nil && label == nil
+    }
+
+    private enum CodingKeys: String, CodingKey { case title, artist, addTags, removeTags, rating, genre, label }
+}
+
+struct BridgeStatus: Decodable {
+    struct LastApply: Decodable { let appliedAt: String; let summary: String }
+    let version: Int
+    let host: String
+    let rekordboxRunning: Bool
+    let pendingChanges: Int
+    let lastApply: LastApply?
+}
+
+struct BridgeLibrary: Decodable {
+    struct Playlist: Codable {
+        struct Item: Codable { let title: String; let artist: String }
+        let name: String
+        let folderPath: String
+        let tracks: [Item]
+    }
+    let trackCount: Int
+    let tags: [String: TrackTags]
+    let playlists: [Playlist]
+    let myTags: [String: [String]]
+}
+
+enum BridgeError: LocalizedError {
+    case noAddress, noToken, badResponse, http(Int, String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noAddress:   return "No Mac found. Start tagsync_bridge.py on your Mac, or enter its address."
+        case .noToken:     return "Enter the token printed by tagsync_bridge.py."
+        case .badResponse: return "Unexpected response from the Mac."
+        case .http(401, _): return "The token was refused — check it matches data/bridge_token.txt on the Mac."
+        case .http(let code, let msg): return "Mac answered \(code): \(msg)"
+        }
+    }
+}
+
+// MARK: – Client
+
+/// Talks to tagsync_bridge.py on the Mac over the local network.
+@MainActor
+final class BridgeClient: ObservableObject {
+    static let shared = BridgeClient()
+
+    // Settings (persisted)
+    @Published var manualAddress: String { didSet { defaults.set(manualAddress, forKey: Keys.address) } }
+    @Published var token: String         { didSet { defaults.set(token, forKey: Keys.token) } }
+    @Published private(set) var lastSync: Date? { didSet { defaults.set(lastSync, forKey: Keys.lastSync) } }
+
+    // Live state
+    @Published private(set) var discoveredAddress: String?
+    @Published private(set) var status: BridgeStatus?
+    @Published private(set) var isBusy = false
+    @Published private(set) var message: String?
+    @Published private(set) var errorMessage: String?
+
+    private let defaults = UserDefaults.standard
+    private var browser: NWBrowser?
+    private var resolver: NWConnection?
+
+    private enum Keys {
+        static let address  = "bridge_address"
+        static let token    = "bridge_token"
+        static let lastSync = "bridge_lastSync"
+        /// Set after the first successful sync: from then on Rekordbox is trusted as the
+        /// baseline for tags it removed. Before that, phone tags are never deleted.
+        static let baseline = "bridge_baselineEstablished"
+    }
+
+    private init() {
+        manualAddress = defaults.string(forKey: Keys.address) ?? ""
+        token         = defaults.string(forKey: Keys.token) ?? ""
+        lastSync      = defaults.object(forKey: Keys.lastSync) as? Date
+    }
+
+    /// Address used for requests: what the user typed wins over Bonjour discovery.
+    var address: String? {
+        let typed = manualAddress.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { return typed.contains(":") ? typed : "\(typed):8765" }
+        return discoveredAddress
+    }
+
+    var isFirstSync: Bool { !defaults.bool(forKey: Keys.baseline) }
+
+    // MARK: Discovery (Bonjour _tagsync._tcp)
+
+    func startDiscovery() {
+        guard browser == nil else { return }
+        let browser = NWBrowser(for: .bonjour(type: "_tagsync._tcp", domain: nil), using: .tcp)
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            guard let endpoint = results.first?.endpoint else { return }
+            Task { @MainActor in self?.resolve(endpoint) }
+        }
+        browser.start(queue: .main)
+        self.browser = browser
+    }
+
+    func stopDiscovery() {
+        browser?.cancel(); browser = nil
+        resolver?.cancel(); resolver = nil
+    }
+
+    /// Turn a Bonjour service into "ip:port" by briefly connecting to it (IPv4 only, so the
+    /// address can go straight into a URL).
+    private func resolve(_ endpoint: NWEndpoint) {
+        resolver?.cancel()
+        let params = NWParameters.tcp
+        if let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ip.version = .v4
+        }
+        let conn = NWConnection(to: endpoint, using: params)
+        conn.stateUpdateHandler = { [weak self] state in
+            guard case .ready = state else { return }
+            if case .hostPort(let host, let port) = conn.currentPath?.remoteEndpoint {
+                var h = "\(host)"
+                if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }
+                Task { @MainActor in
+                    self?.discoveredAddress = "\(h):\(port.rawValue)"
+                    await self?.refreshStatus()
+                }
+            }
+            conn.cancel()
+        }
+        conn.start(queue: .main)
+        resolver = conn
+    }
+
+    // MARK: Requests
+
+    private func request(_ path: String, method: String = "GET", body: Data? = nil,
+                         auth: Bool = true, timeout: TimeInterval = 15) async throws -> Data {
+        guard let address, let url = URL(string: "http://\(address)\(path)") else { throw BridgeError.noAddress }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.httpMethod = method
+        if auth {
+            let t = token.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !t.isEmpty else { throw BridgeError.noToken }
+            req.setValue(t, forHTTPHeaderField: "X-TagSync-Token")
+        }
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw BridgeError.badResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw BridgeError.http(http.statusCode, msg ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode))
+        }
+        return data
+    }
+
+    func refreshStatus() async {
+        do {
+            let data = try await request("/status", auth: false, timeout: 5)
+            status = try JSONDecoder().decode(BridgeStatus.self, from: data)
+            errorMessage = nil
+        } catch {
+            status = nil
+            if address != nil { errorMessage = error.localizedDescription }
+        }
+    }
+
+    // MARK: Sync
+
+    /// Changes the phone would send right now (for the preview).
+    func pendingChanges() -> [BridgeChange] {
+        TagStore.shared.bridgeChanges(tracks: MusicLibrary.shared.tracks)
+    }
+
+    /// Full sync: back up phone tags → (first time: safe pull) → push phone edits → pull Rekordbox.
+    func sync() async {
+        guard !isBusy else { return }
+        isBusy = true; errorMessage = nil; message = nil
+        defer { isBusy = false }
+
+        let tagStore = TagStore.shared
+        let library  = MusicLibrary.shared
+        guard !library.tracks.isEmpty else {
+            errorMessage = "Your music library isn't loaded yet."
+            return
+        }
+
+        do {
+            // 0. Never touch phone data without a copy.
+            guard tagStore.backup(reason: "before-sync") != nil || tagStore.tagMap.isEmpty else {
+                errorMessage = "Couldn't back up your tags — sync cancelled, nothing was changed."
+                return
+            }
+
+            // 1. First sync: merge Rekordbox in safe mode first, so tags the phone wrongly
+            //    believes came from Rekordbox are kept (and pushed) instead of deleted.
+            if isFirstSync {
+                _ = try await pull(safe: true)
+            }
+
+            // 2. Push phone edits.
+            let changes = tagStore.bridgeChanges(tracks: library.tracks)
+            if !changes.isEmpty {
+                let body = try JSONEncoder().encode(["changes": changes])
+                _ = try await request("/changes", method: "POST", body: body)
+            }
+
+            // 3. Pull Rekordbox (the bridge includes still-queued changes in what it returns).
+            let matched = try await pull(safe: isFirstSync)
+
+            defaults.set(true, forKey: Keys.baseline)
+            lastSync = Date()
+            await refreshStatus()
+
+            var parts = ["\(matched) tracks updated from Rekordbox"]
+            if !changes.isEmpty { parts.append("\(changes.count) track edit(s) sent") }
+            if let s = status, s.pendingChanges > 0, s.rekordboxRunning {
+                parts.append("they'll be written to Rekordbox when you close it")
+            }
+            message = parts.joined(separator: " · ")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// GET /library and merge it into the phone's tags and playlists.
+    private func pull(safe: Bool) async throws -> Int {
+        let data = try await request("/library", timeout: 60)
+        let lib  = try JSONDecoder().decode(BridgeLibrary.self, from: data)
+        let library = MusicLibrary.shared
+
+        // Make every Rekordbox My Tag value available in the tag editor.
+        let defs = TagDefinitions.shared
+        for (cat, names) in lib.myTags { for name in names { defs.addCustomTag(name, toCategoryID: cat) } }
+
+        let matched = TagStore.shared.applyBridgeLibrary(lib.tags,
+                                                         tracksByTitleArtist: library.tracksByTitleArtist,
+                                                         safe: safe)
+
+        // Playlists: reuse the existing import path (it preserves phone-added tracks).
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let url  = docs.appendingPathComponent("tagsync_playlists_import.json")
+        try JSONEncoder().encode(lib.playlists).write(to: url, options: .atomic)
+        PlaylistStore.shared.resolveImportedPlaylists(using: library.tracks)
+        return matched
+    }
+}
