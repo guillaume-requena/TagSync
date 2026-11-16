@@ -140,7 +140,8 @@ class TagStore: ObservableObject {
     /// `safe`: never delete a phone tag because Rekordbox lacks it — keep it as a phone tag
     /// (so it gets pushed) instead. Used for the first bridge sync, when the phone's idea of
     /// "this tag came from Rekordbox" may be wrong (old CSV/marker workflow).
-    static func merge(rekordbox incoming: TrackTags, into existing: TrackTags, safe: Bool = false) -> TrackTags {
+    static func merge(rekordbox rawIncoming: TrackTags, into existing: TrackTags, safe: Bool = false) -> TrackTags {
+        let incoming = rawIncoming.removingJunkTags()
         var merged = existing
 
         // Removals the user made on the phone that Rekordbox still has → keep them pending.
@@ -219,7 +220,7 @@ class TagStore: ObservableObject {
             guard let t = tagMap[track.id] else { continue }
             var change = BridgeChange(title: track.title, artist: track.artist)
             for cat in categories {
-                for tag in t[cat].subtracting(t.rekordboxTags).sorted() {
+                for tag in t[cat].subtracting(t.rekordboxTags).sorted() where !TrackTags.isJunkTag(tag) {
                     change.addTags.append(.init(category: cat, name: tag))
                 }
                 for tag in (t.removedRekordboxTags[cat] ?? []).sorted() {
@@ -359,6 +360,20 @@ class TagStore: ObservableObject {
             if phantomDirty { save() }
             UserDefaults.standard.set(true, forKey: phantomCleanupKey)
             print("[TagStore] Phantom tag cleanup complete")
+        }
+
+        // Cleanup (every launch, cheap): drop "tags" that are really links copied from
+        // old Comments fields (e.g. "Visit https://….bandcamp.com"). Backed up first.
+        if tagMap.values.contains(where: { $0.containsJunkTags }) {
+            backup(reason: "before-url-cleanup")
+            var removed = 0
+            for (key, tt) in tagMap where tt.containsJunkTags {
+                let cleaned = tt.removingJunkTags()
+                removed += 1
+                tagMap[key] = cleaned.hasPersistableData ? cleaned : nil
+            }
+            save()
+            print("[TagStore] Removed link-like tags from \(removed) track(s)")
         }
 
         // Merge fresh Rekordbox import file if present

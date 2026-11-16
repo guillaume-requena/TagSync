@@ -52,7 +52,8 @@ class TagDefinitions: ObservableObject {
     func addCustomTag(_ tag: String, toCategoryID categoryID: String) {
         guard let idx = categories.firstIndex(where: { $0.id == categoryID }) else { return }
         let trimmed = tag.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty, !categories[idx].tags.contains(trimmed) else { return }
+        guard !trimmed.isEmpty, !TrackTags.isJunkTag(trimmed),
+              !categories[idx].tags.contains(trimmed) else { return }
         categories[idx].tags.append(trimmed)
         saveCustomTags()
     }
@@ -82,11 +83,13 @@ class TagDefinitions: ObservableObject {
         for i in categories.indices {
             if let savedTags = saved[categories[i].id] {
                 var merged = categories[i].tags
-                for t in savedTags where !merged.contains(t) {
+                for t in savedTags where !merged.contains(t) && !TrackTags.isJunkTag(t) {
                     merged.append(t)
                 }
                 categories[i].tags = merged
             }
         }
+        // Persist the list without link-like tags if any were dropped.
+        if saved.values.contains(where: { $0.contains(where: TrackTags.isJunkTag) }) { saveCustomTags() }
     }
 }

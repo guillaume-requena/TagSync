@@ -326,6 +326,12 @@ class BadRequest(ValueError):
     pass
 
 
+def is_junk_tag(name: str) -> bool:
+    """A "tag" that is really a link (picked up from old Comments fields)."""
+    n = name.lower()
+    return "http://" in n or "https://" in n or "www." in n or "://" in n
+
+
 def validate_change(c) -> dict:
     if not isinstance(c, dict):
         raise BadRequest("each change must be an object")
@@ -340,6 +346,9 @@ def validate_change(c) -> dict:
             name = str((t or {}).get("name", "")).strip()
             if cat not in CATEGORIES or not name:
                 raise BadRequest(f"invalid tag in {field}: {t!r}")
+            if field == "addTags" and is_junk_tag(name):
+                print(f"[changes] ignored link-like tag {name!r} on {title!r}")
+                continue
             tags.append({"category": cat, "name": name})
         out[field] = tags
     if c.get("rating") is not None:
@@ -466,11 +475,18 @@ def summarise(results: list[dict]) -> str:
 
 
 def backup_master_db(master: Path) -> Path:
+    """Copy master.db together with its -wal/-shm files (SQLite WAL mode keeps recent
+    writes there, so master.db alone can be an incomplete backup)."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     dest = BACKUP_DIR / f"master.{now():%Y%m%d-%H%M%S}.db"
     shutil.copy2(master, dest)
+    for suffix in ("-wal", "-shm"):
+        side = master.with_name(master.name + suffix)
+        if side.exists():
+            shutil.copy2(side, dest.with_name(dest.name + suffix))
     for old in sorted(BACKUP_DIR.glob("master.*.db"))[:-KEEP_BACKUPS]:
-        old.unlink()
+        for f in (old, old.with_name(old.name + "-wal"), old.with_name(old.name + "-shm")):
+            f.unlink(missing_ok=True)
     return dest
 
 

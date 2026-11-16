@@ -53,6 +53,29 @@ struct TrackTags: Codable {
 
     // MARK: Helpers
 
+    /// A "tag" that is really a link (old Comments parsing picked these up as tags).
+    static func isJunkTag(_ tag: String) -> Bool {
+        let t = tag.lowercased()
+        return t.contains("http://") || t.contains("https://") || t.contains("www.") || t.contains("://")
+    }
+
+    var containsJunkTags: Bool {
+        energy.union(style).union(components).union(situation).union(rekordboxTags)
+            .contains(where: Self.isJunkTag)
+        || removedRekordboxTags.values.contains { $0.contains(where: Self.isJunkTag) }
+    }
+
+    func removingJunkTags() -> TrackTags {
+        var t = self
+        let keep: (String) -> Bool = { !Self.isJunkTag($0) }
+        t.energy = t.energy.filter(keep); t.style = t.style.filter(keep)
+        t.components = t.components.filter(keep); t.situation = t.situation.filter(keep)
+        t.rekordboxTags = t.rekordboxTags.filter(keep)
+        t.removedRekordboxTags = t.removedRekordboxTags
+            .mapValues { $0.filter(keep) }.filter { !$0.value.isEmpty }
+        return t
+    }
+
     var hasPendingRemovals: Bool { removedRekordboxTags.values.contains { !$0.isEmpty } }
 
     /// Switch off a Rekordbox tag on the phone and remember it so the bridge can remove it.

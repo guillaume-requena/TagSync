@@ -44,3 +44,4 @@ fastlane/test_output
 
 # ── Data files (personal exports — do not commit) ────────────────────────────
 data/
+__pycache__/
