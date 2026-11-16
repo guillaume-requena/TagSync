@@ -212,6 +212,19 @@ class TagStore: ObservableObject {
         return matched
     }
 
+    /// Forget what the phone believes Rekordbox has (rating/genre/label baselines).
+    /// Used when the bridge points at a different Rekordbox library: the next sync then
+    /// keeps every phone value and sends it. Tags are covered by the safe merge.
+    func resetRekordboxBaseline() {
+        for (key, var tt) in tagMap {
+            tt.rekordboxRating = 0
+            tt.rekordboxGenre = ""
+            tt.rekordboxLabel = ""
+            tagMap[key] = tt.hasPersistableData ? tt : nil
+        }
+        save()
+    }
+
     /// Phone edits Rekordbox doesn't have yet, in the bridge's POST /changes format.
     func bridgeChanges(tracks: [Track]) -> [BridgeChange] {
         let categories = ["energy", "style", "components", "situation"]

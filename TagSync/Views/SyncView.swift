@@ -38,6 +38,11 @@ struct SyncView: View {
         Section("Mac") {
             if let status = bridge.status {
                 Label(status.host, systemImage: "desktopcomputer")
+                if status.isCopy == true {
+                    Label("Test copy of the Rekordbox library — your real library isn't changed",
+                          systemImage: "doc.on.doc")
+                        .foregroundColor(.blue)
+                }
                 if status.rekordboxRunning {
                     Label("Rekordbox is open — edits will be written when you close it",
                           systemImage: "clock")

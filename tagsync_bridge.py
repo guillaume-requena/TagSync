@@ -37,9 +37,11 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+import hashlib
 import json
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import threading
@@ -115,6 +117,7 @@ class Bridge:
     def __init__(self, db_dir: str | None, music_sync: bool = False):
         self.db_dir = db_dir or ""
         self.music_sync = music_sync
+        self.last_activity = time.monotonic()
         self.lock = threading.RLock()
         self._library_cache: dict | None = None
         self._library_mtime: float | None = None
@@ -131,6 +134,12 @@ class Bridge:
             db.close()
             raise RuntimeError(f"Refusing to continue: asked for {path} but pyrekordbox opened {opened}")
         return db
+
+    def library_id(self) -> str:
+        """Stable id of the Rekordbox database in use, so the phone can tell when it is
+        talking to a different library (e.g. a test copy vs the real one)."""
+        path = str(self.master_db_path().resolve())
+        return hashlib.sha1(path.encode("utf-8")).hexdigest()[:12]
 
     def master_db_path(self) -> Path:
         with self.lock:
@@ -613,6 +622,8 @@ def backup_master_db(master: Path) -> Path:
 # ── HTTP ──────────────────────────────────────────────────────────────────────
 
 def make_handler(bridge: Bridge, token: str):
+    library_id = bridge.library_id()
+
     class Handler(BaseHTTPRequestHandler):
         server_version = f"TagSyncBridge/{VERSION}"
 
@@ -629,12 +640,14 @@ def make_handler(bridge: Bridge, token: str):
 
         def authorised(self) -> bool:
             if secrets.compare_digest(self.headers.get("X-TagSync-Token", ""), token):
+                bridge.last_activity = time.monotonic()
                 return True
             self.send_json(401, {"error": "missing or invalid X-TagSync-Token"})
             return False
 
         def status(self) -> dict:
             return {"version": VERSION, "host": socket.gethostname(),
+                    "libraryId": library_id, "isCopy": bool(bridge.db_dir),
                     "rekordboxRunning": rekordbox_running(),
                     "pendingChanges": len(bridge.pending()),
                     "lastApply": bridge.last_apply and {
@@ -695,6 +708,15 @@ def load_token() -> str:
     return token
 
 
+def lan_ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # no packet is sent; just picks the outgoing interface
+            return s.getsockname()[0]
+    except OSError:
+        return socket.gethostname()
+
+
 def advertise_bonjour(port: int) -> subprocess.Popen | None:
     """Advertise _tagsync._tcp so the iPhone app can find the Mac automatically."""
     try:
@@ -715,6 +737,9 @@ def main() -> None:
                         help="Where the queue, history, token and backups live (default: data/)")
     parser.add_argument("--no-music", action="store_true",
                         help="Don't update Music.app / audio files after writing to Rekordbox")
+    parser.add_argument("--idle-exit", type=int, default=0, metavar="MINUTES",
+                        help="Quit after MINUTES without phone activity and nothing waiting "
+                             "to be written (0 = never)")
     parser.add_argument("--no-bonjour", action="store_true")
     args = parser.parse_args()
     if args.data_dir:
@@ -736,9 +761,32 @@ def main() -> None:
     bonjour = None if args.no_bonjour else advertise_bonjour(args.port)
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
-    print(f"\nTagSync bridge listening on http://{socket.gethostname()}:{args.port}")
+
+    # Closing the Terminal window (SIGHUP) or `kill` (SIGTERM) must also stop the
+    # Bonjour advert, otherwise the phone keeps finding a bridge that isn't there.
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+
+    if args.idle_exit > 0:
+        def idle_watch():
+            while True:
+                time.sleep(30)
+                idle = time.monotonic() - bridge.last_activity
+                if idle > args.idle_exit * 60 and not bridge.pending():
+                    print(f"\nNo activity for {args.idle_exit} min and nothing pending — quitting.")
+                    server.shutdown()
+                    return
+        threading.Thread(target=idle_watch, daemon=True).start()
+
+    print(f"\nTagSync bridge listening on http://{socket.gethostname()}:{args.port}"
+          f"  (address for the app: {lan_ip()}:{args.port})")
     print(f"Token (enter once in the app): {token}")
-    print("Changes from the phone are written to Rekordbox automatically whenever it is closed.\n")
+    print("Changes from the phone are written to Rekordbox automatically whenever it is closed.")
+    if args.idle_exit > 0:
+        print(f"Quits by itself after {args.idle_exit} min without activity (pending writes are finished first).")
+    print()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

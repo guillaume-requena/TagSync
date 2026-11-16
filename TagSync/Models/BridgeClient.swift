@@ -28,6 +28,9 @@ struct BridgeStatus: Decodable {
     struct LastApply: Decodable { let appliedAt: String; let summary: String }
     let version: Int
     let host: String
+    /// Identifies the Rekordbox database the bridge uses (real library vs a test copy).
+    let libraryId: String?
+    let isCopy: Bool?
     let rekordboxRunning: Bool
     let pendingChanges: Int
     let lastApply: LastApply?
@@ -90,6 +93,8 @@ final class BridgeClient: ObservableObject {
         /// Set after the first successful sync: from then on Rekordbox is trusted as the
         /// baseline for tags it removed. Before that, phone tags are never deleted.
         static let baseline = "bridge_baselineEstablished"
+        /// libraryId of the Rekordbox database the baseline was built against.
+        static let libraryId = "bridge_libraryId"
     }
 
     private init() {
@@ -213,8 +218,22 @@ final class BridgeClient: ObservableObject {
                 return
             }
 
-            // 1. First sync: merge Rekordbox in safe mode first, so tags the phone wrongly
-            //    believes came from Rekordbox are kept (and pushed) instead of deleted.
+            // 1a. Talking to a different Rekordbox library than last time (e.g. the real one
+            //     after testing on a copy)? What the phone knows about "what Rekordbox has"
+            //     is then wrong: forget it and do a safe sync, which keeps every phone edit
+            //     and sends whatever this library is missing.
+            await refreshStatus()
+            guard let current = status else { throw BridgeError.noAddress }
+            let switchedLibrary = current.libraryId != nil
+                && current.libraryId != defaults.string(forKey: Keys.libraryId)
+                && !isFirstSync
+            if switchedLibrary {
+                tagStore.resetRekordboxBaseline()
+                defaults.set(false, forKey: Keys.baseline)
+            }
+
+            // 1b. First sync: merge Rekordbox in safe mode first, so tags the phone wrongly
+            //     believes came from Rekordbox are kept (and pushed) instead of deleted.
             if isFirstSync {
                 _ = try await pull(safe: true)
             }
@@ -230,10 +249,12 @@ final class BridgeClient: ObservableObject {
             let matched = try await pull(safe: isFirstSync)
 
             defaults.set(true, forKey: Keys.baseline)
+            defaults.set(current.libraryId, forKey: Keys.libraryId)
             lastSync = Date()
             await refreshStatus()
 
             var parts = ["\(matched) tracks updated from Rekordbox"]
+            if switchedLibrary { parts.insert("New Rekordbox library: safe sync, nothing deleted", at: 0) }
             if !changes.isEmpty { parts.append("\(changes.count) track edit(s) sent") }
             if let s = status, s.pendingChanges > 0, s.rekordboxRunning {
                 parts.append("they'll be written to Rekordbox when you close it")
