@@ -22,7 +22,7 @@ data/bridge_token.txt):
     GET  /changes   the pending queue
     POST /changes   {"changes": [ {title, artist, addTags, removeTags, rating, genre} ]}
                     addTags / removeTags: [{"category": "style", "name": "Dark"}]
-                    rating: 0-5 (optional), genre: str (optional)
+                    rating: 0-5, genre: str, label: str (all optional)
     POST /apply     apply the queue now (409 if Rekordbox is open)
     GET  /history   results of past applies
 
@@ -35,6 +35,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import json
 import secrets
@@ -119,13 +120,22 @@ class Bridge:
         self.last_apply: dict | None = (read_json(HISTORY_PATH, []) or [None])[-1]
 
     def open_db(self) -> Rekordbox6Database:
-        return Rekordbox6Database(db_dir=self.db_dir) if self.db_dir else Rekordbox6Database()
+        if not self.db_dir:
+            return Rekordbox6Database()
+        # pyrekordbox's `db_dir` alone does NOT change which master.db is opened — `path` does.
+        path = Path(self.db_dir) / "master.db"
+        db = Rekordbox6Database(path=path, db_dir=self.db_dir)
+        opened = Path(db.engine.url.database).resolve()
+        if opened != path.resolve():
+            db.close()
+            raise RuntimeError(f"Refusing to continue: asked for {path} but pyrekordbox opened {opened}")
+        return db
 
     def master_db_path(self) -> Path:
         with self.lock:
             db = self.open_db()
             try:
-                return Path(db.db_directory) / "master.db"
+                return Path(db.engine.url.database)
             finally:
                 db.close()
 
@@ -139,7 +149,7 @@ class Bridge:
                 finally:
                     db.close()
                 self._library_mtime = mtime
-            return self._library_cache
+            return overlay_pending(self._library_cache, self.pending())
 
     # ── Queue ────────────────────────────────────────────────────────────────
 
@@ -278,6 +288,38 @@ def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict])
     return result
 
 
+def overlay_pending(library: dict, queue: list[dict]) -> dict:
+    """Return the library as it will be once the queue is applied, so the phone sees
+    a consistent state while changes wait for Rekordbox to close."""
+    if not queue:
+        return library
+    result = dict(library)
+    tags = dict(library["tags"])
+    index = {k.lower(): k for k in tags}
+    for change in queue:
+        key = index.get(f"{change['title']}|||{change['artist']}".lower())
+        if key is None:
+            continue
+        entry = copy.deepcopy(tags[key])
+        for t in change.get("removeTags", []):
+            if t["name"] in entry[t["category"]]:
+                entry[t["category"]].remove(t["name"])
+            if t["name"] in entry["rekordboxTags"]:
+                entry["rekordboxTags"].remove(t["name"])
+        for t in change.get("addTags", []):
+            if t["name"] not in entry[t["category"]]:
+                entry[t["category"]].append(t["name"])
+            if t["name"] not in entry["rekordboxTags"]:
+                entry["rekordboxTags"].append(t["name"])
+        for field in ("rating", "genre", "label"):
+            if change.get(field) is not None:
+                entry[field] = change[field]
+        tags[key] = entry
+    result["tags"] = tags
+    result["pendingChanges"] = len(queue)
+    return result
+
+
 # ── Changes ───────────────────────────────────────────────────────────────────
 
 class BadRequest(ValueError):
@@ -305,8 +347,9 @@ def validate_change(c) -> dict:
         if not isinstance(rating, int) or not 0 <= rating <= 5:
             raise BadRequest(f"rating must be an integer 0-5, got {rating!r}")
         out["rating"] = rating
-    if c.get("genre") is not None:
-        out["genre"] = str(c["genre"]).strip()
+    for field in ("genre", "label"):
+        if c.get(field) is not None:
+            out[field] = str(c[field]).strip()
     return out
 
 
@@ -373,6 +416,11 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             res["genre"] = {"from": content.GenreName or "", "to": change["genre"]}
             content.GenreID = genre.ID
 
+        if change.get("label") and change["label"] != (content.LabelName or ""):
+            label = db.get_label(Name=change["label"]).first() or db.add_label(change["label"])
+            res["label"] = {"from": content.LabelName or "", "to": change["label"]}
+            content.LabelID = label.ID
+
         res["status"] = "applied"
         results.append(res)
     return results
@@ -412,8 +460,9 @@ def summarise(results: list[dict]) -> str:
     removed = sum(len(r["removed"]) for r in applied)
     ratings = sum(1 for r in applied if "rating" in r)
     genres = sum(1 for r in applied if "genre" in r)
+    labels = sum(1 for r in applied if "label" in r)
     return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
-            f"{ratings} rating(s), {genres} genre(s); {len(missing)} not found")
+            f"{ratings} rating(s), {genres} genre(s), {labels} label(s); {len(missing)} not found")
 
 
 def backup_master_db(master: Path) -> Path:
