@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+"""
+tagsync_bridge.py
+-----------------
+A small HTTP server that runs on your Mac and lets the TagSync iPhone app sync
+with Rekordbox over Wi-Fi — no XML export, no AirDrop, no Finder copy.
+
+    iPhone ──Wi-Fi──▶ tagsync_bridge.py ──pyrekordbox──▶ Rekordbox master.db
+
+Reads   : straight from the Rekordbox database (safe while Rekordbox is open).
+Writes  : queued, then applied automatically as soon as Rekordbox is closed.
+          A backup of master.db is taken before every write.
+
+Endpoints (all JSON; every endpoint except /status needs the header
+`X-TagSync-Token: <token>` — the token is printed at startup and stored in
+data/bridge_token.txt):
+
+    GET  /status    rekordboxRunning, pendingChanges, lastApply, trackCount
+    GET  /library   {"tags": {...}, "playlists": [...], "myTags": {...}}
+                    `tags` / `playlists` use the exact same shapes as
+                    tagsync_import.json / tagsync_playlists_import.json
+    GET  /changes   the pending queue
+    POST /changes   {"changes": [ {title, artist, addTags, removeTags, rating, genre} ]}
+                    addTags / removeTags: [{"category": "style", "name": "Dark"}]
+                    rating: 0-5 (optional), genre: str (optional)
+    POST /apply     apply the queue now (409 if Rekordbox is open)
+    GET  /history   results of past applies
+
+Usage:
+    python3 tagsync_bridge.py                     # serve on port 8765
+    python3 tagsync_bridge.py --port 9000
+    python3 tagsync_bridge.py --db-dir /path/to/copy --data-dir /tmp/x   # test against a copy
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import secrets
+import shutil
+import socket
+import subprocess
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+try:
+    from pyrekordbox import Rekordbox6Database
+    from pyrekordbox.db6.tables import DjmdMyTag, DjmdSongMyTag
+    from pyrekordbox.utils import get_rekordbox_pid
+except ImportError:
+    raise SystemExit("[Error] pyrekordbox not installed. Run: python3 -m pip install pyrekordbox")
+
+from rekordbox_import_tags import normalise_key
+
+VERSION = 1
+SCRIPT_DIR = Path(__file__).resolve().parent
+DATA_DIR = SCRIPT_DIR / "data"
+QUEUE_PATH = DATA_DIR / "bridge_queue.json"
+HISTORY_PATH = DATA_DIR / "bridge_history.json"
+TOKEN_PATH = DATA_DIR / "bridge_token.txt"
+BACKUP_DIR = DATA_DIR / "backups"
+KEEP_BACKUPS = 10
+APPLY_POLL_SECONDS = 10
+
+# TagSync category id ↔ Rekordbox My Tag category name
+CATEGORIES = {"energy": "Energy", "style": "Style", "components": "Components", "situation": "Situation"}
+
+
+def set_data_dir(path: Path) -> None:
+    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR
+    DATA_DIR = path
+    QUEUE_PATH = DATA_DIR / "bridge_queue.json"
+    HISTORY_PATH = DATA_DIR / "bridge_history.json"
+    TOKEN_PATH = DATA_DIR / "bridge_token.txt"
+    BACKUP_DIR = DATA_DIR / "backups"
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now()
+
+
+def iso_now() -> str:
+    return now().isoformat(timespec="seconds")
+
+
+def track_key(title: str, artist: str) -> tuple[str, str]:
+    return (title or "").strip().lower(), (artist or "").strip().lower()
+
+
+def read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return default
+
+
+def write_json(path: Path, value) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def rekordbox_running() -> bool:
+    return bool(get_rekordbox_pid())
+
+
+# ── Library (read) ────────────────────────────────────────────────────────────
+
+class Bridge:
+    def __init__(self, db_dir: str | None):
+        self.db_dir = db_dir or ""
+        self.lock = threading.RLock()
+        self._library_cache: dict | None = None
+        self._library_mtime: float | None = None
+        self.last_apply: dict | None = (read_json(HISTORY_PATH, []) or [None])[-1]
+
+    def open_db(self) -> Rekordbox6Database:
+        return Rekordbox6Database(db_dir=self.db_dir) if self.db_dir else Rekordbox6Database()
+
+    def master_db_path(self) -> Path:
+        with self.lock:
+            db = self.open_db()
+            try:
+                return Path(db.db_directory) / "master.db"
+            finally:
+                db.close()
+
+    def library(self) -> dict:
+        with self.lock:
+            mtime = self.master_db_path().stat().st_mtime
+            if self._library_cache is None or mtime != self._library_mtime:
+                db = self.open_db()
+                try:
+                    self._library_cache = build_library(db)
+                finally:
+                    db.close()
+                self._library_mtime = mtime
+            return self._library_cache
+
+    # ── Queue ────────────────────────────────────────────────────────────────
+
+    def pending(self) -> list[dict]:
+        return read_json(QUEUE_PATH, [])
+
+    def enqueue(self, changes: list[dict]) -> list[dict]:
+        clean = [validate_change(c) for c in changes]
+        with self.lock:
+            queue = self.pending()
+            for c in clean:
+                c["id"] = str(uuid.uuid4())
+                c["receivedAt"] = iso_now()
+                queue.append(c)
+            write_json(QUEUE_PATH, queue)
+            return queue
+
+    # ── Apply (write) ────────────────────────────────────────────────────────
+
+    def apply(self) -> dict:
+        with self.lock:
+            queue = self.pending()
+            if not queue:
+                return {"status": "nothing_to_apply"}
+            if rekordbox_running():
+                return {"status": "rekordbox_running", "pending": len(queue)}
+
+            backup = backup_master_db(self.master_db_path())
+            db = self.open_db()
+            try:
+                results = apply_changes(db, queue)
+                db.commit()
+            except Exception as exc:  # leave the queue untouched on failure
+                db.rollback()
+                return {"status": "error", "error": str(exc), "pending": len(queue)}
+            finally:
+                db.close()
+
+            write_json(QUEUE_PATH, [])
+            entry = {"appliedAt": iso_now(), "backup": backup.name, "results": results}
+            history = read_json(HISTORY_PATH, [])
+            history.append(entry)
+            write_json(HISTORY_PATH, history[-50:])
+            self.last_apply = entry
+            self._library_cache = None
+            summary = summarise(results)
+            print(f"[apply] {summary} (backup: {backup.name})")
+            return {"status": "applied", "summary": summary, **entry}
+
+    def apply_loop(self) -> None:
+        while True:
+            time.sleep(APPLY_POLL_SECONDS)
+            try:
+                if self.pending() and not rekordbox_running():
+                    self.apply()
+            except Exception as exc:
+                print(f"[apply] background apply failed: {exc}")
+
+
+def build_library(db: Rekordbox6Database) -> dict:
+    my_tags = list(db.get_my_tag())
+    categories = {t.ID: t.Name for t in my_tags if t.ParentID == "root"}
+    cat_id_by_name = {v.lower(): k for k, v in categories.items()}
+    value_by_id = {t.ID: t for t in my_tags if t.ParentID != "root"}
+
+    # TagSync category id → ordered list of available tag values
+    my_tag_catalog = {
+        cat: [t.Name for t in sorted((v for v in value_by_id.values()
+                                      if v.ParentID == cat_id_by_name.get(name.lower())),
+                                     key=lambda v: v.Seq or 0)]
+        for cat, name in CATEGORIES.items()
+    }
+
+    tags_by_content: dict[str, list[DjmdMyTag]] = {}
+    for s in db.get_my_tag_songs():
+        if s.rb_local_deleted:
+            continue
+        v = value_by_id.get(s.MyTagID)
+        if v:
+            tags_by_content.setdefault(s.ContentID, []).append(v)
+
+    tags: dict[str, dict] = {}
+    title_artist_by_id: dict[str, dict] = {}
+    for c in db.get_content():
+        if c.rb_local_deleted or not c.Title:
+            continue
+        title = c.Title.strip()
+        artist = (c.ArtistName or "").strip()
+        title_artist_by_id[c.ID] = {"title": title, "artist": artist}
+
+        entry = {"energy": [], "style": [], "components": [], "situation": [],
+                 "rekordboxTags": [],
+                 "rating": int(c.Rating or 0),
+                 "bpm": round((c.BPM or 0) / 100, 2),
+                 "key": normalise_key(c.KeyName or ""),
+                 "genre": c.GenreName or "",
+                 "label": c.LabelName or ""}
+        for v in tags_by_content.get(c.ID, []):
+            cat_name = categories.get(v.ParentID, "").lower()
+            cat = next((k for k, n in CATEGORIES.items() if n.lower() == cat_name), None)
+            if cat and v.Name not in entry[cat]:
+                entry[cat].append(v.Name)
+            if v.Name not in entry["rekordboxTags"]:
+                entry["rekordboxTags"].append(v.Name)
+        tags[f"{title}|||{artist}"] = entry
+
+    playlists = build_playlists(db, title_artist_by_id)
+    return {"version": VERSION, "generatedAt": iso_now(), "trackCount": len(tags),
+            "tags": tags, "playlists": playlists, "myTags": my_tag_catalog}
+
+
+def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict]) -> list[dict]:
+    nodes = {p.ID: p for p in db.get_playlist() if not p.rb_local_deleted}
+
+    def folder_path(node) -> str:
+        parts = []
+        parent = nodes.get(node.ParentID)
+        while parent is not None:
+            parts.append(parent.Name)
+            parent = nodes.get(parent.ParentID)
+        return "/".join(reversed(parts))
+
+    songs_by_playlist: dict[str, list] = {}
+    for s in db.get_playlist_songs():
+        if not s.rb_local_deleted:
+            songs_by_playlist.setdefault(s.PlaylistID, []).append(s)
+
+    result = []
+    for p in sorted(nodes.values(), key=lambda n: (folder_path(n), n.Seq or 0)):
+        if p.Attribute != 0:  # 1 = folder, 4 = smart playlist (not resolved)
+            continue
+        songs = sorted(songs_by_playlist.get(p.ID, []), key=lambda s: s.TrackNo or 0)
+        tracks = [title_artist_by_id[s.ContentID] for s in songs if s.ContentID in title_artist_by_id]
+        if tracks:
+            result.append({"name": p.Name, "folderPath": folder_path(p), "tracks": tracks})
+    return result
+
+
+# ── Changes ───────────────────────────────────────────────────────────────────
+
+class BadRequest(ValueError):
+    pass
+
+
+def validate_change(c) -> dict:
+    if not isinstance(c, dict):
+        raise BadRequest("each change must be an object")
+    title = str(c.get("title") or "").strip()
+    if not title:
+        raise BadRequest("change is missing 'title'")
+    out = {"title": title, "artist": str(c.get("artist") or "").strip()}
+    for field in ("addTags", "removeTags"):
+        tags = []
+        for t in c.get(field) or []:
+            cat = str((t or {}).get("category", "")).lower()
+            name = str((t or {}).get("name", "")).strip()
+            if cat not in CATEGORIES or not name:
+                raise BadRequest(f"invalid tag in {field}: {t!r}")
+            tags.append({"category": cat, "name": name})
+        out[field] = tags
+    if c.get("rating") is not None:
+        rating = c["rating"]
+        if not isinstance(rating, int) or not 0 <= rating <= 5:
+            raise BadRequest(f"rating must be an integer 0-5, got {rating!r}")
+        out["rating"] = rating
+    if c.get("genre") is not None:
+        out["genre"] = str(c["genre"]).strip()
+    return out
+
+
+def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
+    my_tags = list(db.get_my_tag())
+    cat_ids = {t.Name.lower(): t.ID for t in my_tags if t.ParentID == "root"}
+    value_ids = {(t.ParentID, t.Name.lower()): t.ID for t in my_tags if t.ParentID != "root"}
+
+    contents = {}
+    for c in db.get_content():
+        if c.Title and not c.rb_local_deleted:
+            contents.setdefault(track_key(c.Title, c.ArtistName), c)
+
+    assignments: dict[str, dict[str, DjmdSongMyTag]] = {}
+    for s in db.get_my_tag_songs():
+        if not s.rb_local_deleted:
+            assignments.setdefault(s.ContentID, {})[s.MyTagID] = s
+
+    results = []
+    for change in queue:
+        res = {"id": change.get("id"), "title": change["title"], "artist": change["artist"],
+               "added": [], "removed": [], "createdTags": []}
+        content = contents.get(track_key(change["title"], change["artist"]))
+        if content is None:
+            res["status"] = "not_found"
+            results.append(res)
+            continue
+        current = assignments.setdefault(content.ID, {})
+
+        for tag in change.get("addTags", []):
+            cat_id = cat_ids.get(CATEGORIES[tag["category"]].lower())
+            if cat_id is None:
+                cat_id = create_category(db, CATEGORIES[tag["category"]], my_tags)
+                cat_ids[CATEGORIES[tag["category"]].lower()] = cat_id
+            vkey = (cat_id, tag["name"].lower())
+            if vkey not in value_ids:
+                value_ids[vkey] = create_tag_value(db, tag["name"], cat_id, my_tags)
+                res["createdTags"].append(tag["name"])
+            tag_id = value_ids[vkey]
+            if tag_id not in current:
+                row = DjmdSongMyTag.create(ID=str(uuid.uuid4()), MyTagID=tag_id, ContentID=content.ID,
+                                           TrackNo=None, UUID=str(uuid.uuid4()),
+                                           rb_data_status=0, rb_local_data_status=0,
+                                           rb_local_deleted=0, rb_local_synced=0,
+                                           created_at=now(), updated_at=now())
+                db.add(row)
+                current[tag_id] = row
+                res["added"].append(tag["name"])
+
+        for tag in change.get("removeTags", []):
+            cat_id = cat_ids.get(CATEGORIES[tag["category"]].lower())
+            tag_id = value_ids.get((cat_id, tag["name"].lower()))
+            row = current.pop(tag_id, None) if tag_id else None
+            if row is not None:
+                db.delete(row)
+                res["removed"].append(tag["name"])
+
+        if "rating" in change and int(content.Rating or 0) != change["rating"]:
+            res["rating"] = {"from": int(content.Rating or 0), "to": change["rating"]}
+            content.Rating = change["rating"]
+
+        if change.get("genre") and change["genre"] != (content.GenreName or ""):
+            genre = db.get_genre(Name=change["genre"]).first() or db.add_genre(change["genre"])
+            res["genre"] = {"from": content.GenreName or "", "to": change["genre"]}
+            content.GenreID = genre.ID
+
+        res["status"] = "applied"
+        results.append(res)
+    return results
+
+
+def create_category(db, name: str, my_tags: list) -> str:
+    new_id = str(db.generate_unused_id(DjmdMyTag))
+    seq = max((t.Seq or 0 for t in my_tags if t.ParentID == "root"), default=0) + 1
+    row = new_my_tag(new_id, name, "root", seq, attribute=1)
+    db.add(row)
+    db.flush()
+    my_tags.append(row)
+    return new_id
+
+
+def create_tag_value(db, name: str, category_id: str, my_tags: list) -> str:
+    new_id = str(db.generate_unused_id(DjmdMyTag))
+    seq = max((t.Seq or 0 for t in my_tags if t.ParentID == category_id), default=0) + 1
+    row = new_my_tag(new_id, name, category_id, seq, attribute=0)
+    db.add(row)
+    db.flush()
+    my_tags.append(row)
+    return new_id
+
+
+def new_my_tag(id_: str, name: str, parent: str, seq: int, attribute: int) -> DjmdMyTag:
+    return DjmdMyTag.create(ID=id_, Seq=seq, Name=name, Attribute=attribute, ParentID=parent,
+                            UUID=str(uuid.uuid4()), rb_data_status=0, rb_local_data_status=0,
+                            rb_local_deleted=0, rb_local_synced=0,
+                            created_at=now(), updated_at=now())
+
+
+def summarise(results: list[dict]) -> str:
+    applied = [r for r in results if r.get("status") == "applied"]
+    missing = [r for r in results if r.get("status") == "not_found"]
+    added = sum(len(r["added"]) for r in applied)
+    removed = sum(len(r["removed"]) for r in applied)
+    ratings = sum(1 for r in applied if "rating" in r)
+    genres = sum(1 for r in applied if "genre" in r)
+    return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
+            f"{ratings} rating(s), {genres} genre(s); {len(missing)} not found")
+
+
+def backup_master_db(master: Path) -> Path:
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    dest = BACKUP_DIR / f"master.{now():%Y%m%d-%H%M%S}.db"
+    shutil.copy2(master, dest)
+    for old in sorted(BACKUP_DIR.glob("master.*.db"))[:-KEEP_BACKUPS]:
+        old.unlink()
+    return dest
+
+
+# ── HTTP ──────────────────────────────────────────────────────────────────────
+
+def make_handler(bridge: Bridge, token: str):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = f"TagSyncBridge/{VERSION}"
+
+        def log_message(self, fmt, *args):
+            print(f"[http] {self.address_string()} {fmt % args}")
+
+        def send_json(self, status: int, body) -> None:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def authorised(self) -> bool:
+            if secrets.compare_digest(self.headers.get("X-TagSync-Token", ""), token):
+                return True
+            self.send_json(401, {"error": "missing or invalid X-TagSync-Token"})
+            return False
+
+        def status(self) -> dict:
+            return {"version": VERSION, "host": socket.gethostname(),
+                    "rekordboxRunning": rekordbox_running(),
+                    "pendingChanges": len(bridge.pending()),
+                    "lastApply": bridge.last_apply and {
+                        "appliedAt": bridge.last_apply["appliedAt"],
+                        "summary": summarise(bridge.last_apply["results"])}}
+
+        def do_GET(self):
+            path = self.path.split("?")[0].rstrip("/")
+            try:
+                if path == "/status":
+                    return self.send_json(200, self.status())
+                if not self.authorised():
+                    return
+                if path == "/library":
+                    return self.send_json(200, bridge.library())
+                if path == "/changes":
+                    return self.send_json(200, {"pending": bridge.pending()})
+                if path == "/history":
+                    return self.send_json(200, {"history": read_json(HISTORY_PATH, [])})
+                self.send_json(404, {"error": f"unknown endpoint {path}"})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+
+        def do_POST(self):
+            path = self.path.split("?")[0].rstrip("/")
+            if not self.authorised():
+                return
+            try:
+                if path == "/changes":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    changes = body.get("changes") if isinstance(body, dict) else None
+                    if not isinstance(changes, list):
+                        raise BadRequest("body must be {\"changes\": [...]}")
+                    queue = bridge.enqueue(changes)
+                    return self.send_json(202, {"queued": len(changes), "pending": len(queue),
+                                                "rekordboxRunning": rekordbox_running()})
+                if path == "/apply":
+                    result = bridge.apply()
+                    code = {"rekordbox_running": 409, "error": 500}.get(result["status"], 200)
+                    return self.send_json(code, result)
+                self.send_json(404, {"error": f"unknown endpoint {path}"})
+            except (BadRequest, json.JSONDecodeError) as exc:
+                self.send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+
+    return Handler
+
+
+def load_token() -> str:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if TOKEN_PATH.exists():
+        return TOKEN_PATH.read_text().strip()
+    token = secrets.token_urlsafe(16)
+    TOKEN_PATH.write_text(token + "\n")
+    TOKEN_PATH.chmod(0o600)
+    return token
+
+
+def advertise_bonjour(port: int) -> subprocess.Popen | None:
+    """Advertise _tagsync._tcp so the iPhone app can find the Mac automatically."""
+    try:
+        return subprocess.Popen(["dns-sd", "-R", "TagSync Bridge", "_tagsync._tcp", "local", str(port)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        print("[bonjour] dns-sd not found — the app will need the Mac's IP address")
+        return None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Wi-Fi bridge between TagSync (iPhone) and Rekordbox")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--db-dir", default=None,
+                        help="Rekordbox data folder (default: auto-detect). Point at a copy to test safely.")
+    parser.add_argument("--data-dir", default=None,
+                        help="Where the queue, history, token and backups live (default: data/)")
+    parser.add_argument("--no-bonjour", action="store_true")
+    args = parser.parse_args()
+    if args.data_dir:
+        set_data_dir(Path(args.data_dir).resolve())
+
+    bridge = Bridge(args.db_dir)
+    token = load_token()
+    print(f"Rekordbox database : {bridge.master_db_path()}")
+    lib = bridge.library()
+    print(f"Library            : {lib['trackCount']} tracks, {len(lib['playlists'])} playlists")
+    print(f"Pending changes    : {len(bridge.pending())}")
+
+    threading.Thread(target=bridge.apply_loop, daemon=True).start()
+    bonjour = None if args.no_bonjour else advertise_bonjour(args.port)
+
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
+    print(f"\nTagSync bridge listening on http://{socket.gethostname()}:{args.port}")
+    print(f"Token (enter once in the app): {token}")
+    print("Changes from the phone are written to Rekordbox automatically whenever it is closed.\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping.")
+    finally:
+        server.server_close()
+        if bonjour:
+            bonjour.terminate()
+
+
+if __name__ == "__main__":
+    main()

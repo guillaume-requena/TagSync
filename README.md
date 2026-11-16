@@ -120,6 +120,44 @@ python3 tagsync_to_itunes.py --csv data/tagsync_export.csv --xml data/rekordbox.
 
 ---
 
+## Wi-Fi bridge (beta): sync without XML / AirDrop
+
+`tagsync_bridge.py` is a small server on your Mac that reads and writes the Rekordbox
+database directly. It replaces the XML export, the Finder copy and the AirDrop/CSV steps.
+iPhone support is coming in phase 2; for now you can drive it with `curl`.
+
+```bash
+python3 tagsync_bridge.py            # listens on port 8765, advertised on Bonjour as _tagsync._tcp
+```
+
+On startup it prints a **token**, which is also saved in `data/bridge_token.txt`.
+Every endpoint except `/status` needs the header `X-TagSync-Token: <token>`.
+
+| Endpoint | What it does |
+|----------|--------------|
+| `GET /status` | Is Rekordbox open? How many changes are pending? Result of the last write |
+| `GET /library` | `tags` + `playlists` in the same format as the import JSON files, plus the real My Tags from the database and the catalog of available tags |
+| `POST /changes` | Queue phone edits: `{"changes":[{"title","artist","addTags":[{"category":"style","name":"Dark"}],"removeTags":[…],"rating":4,"genre":"Techno"}]}` |
+| `POST /apply` | Write the queue now (returns 409 if Rekordbox is open) |
+| `GET /changes`, `GET /history` | Pending queue and past write results |
+
+**Safety:**
+- Reads are safe while Rekordbox is open.
+- Writes are **queued and applied automatically within ~10 s of Rekordbox being closed**.
+- Each write first backs up `master.db` to `data/backups/`, keeping the last 10 copies.
+
+Unlike `rekordbox_write_mytags.py`, the bridge also **removes** tags and writes **rating** and **genre**.
+Tracks it can't match (by Title + Artist) are reported in `/history` and dropped from the queue.
+
+To try it without touching your real library, copy `master.db` and `masterPlaylists6.xml`
+from `~/Library/Pioneer/rekordbox/` into a folder, then run:
+
+```bash
+python3 tagsync_bridge.py --db-dir /path/to/copy --data-dir /path/to/scratch
+```
+
+---
+
 ## File reference
 
 | File | Description |
@@ -131,6 +169,7 @@ python3 tagsync_to_itunes.py --csv data/tagsync_export.csv --xml data/rekordbox.
 | `rekordbox_import_tags.py` | Rekordbox XML → import JSON files |
 | `rekordbox_write_mytags.py` | TagSync CSV → Rekordbox My Tags (direct DB write) ✨ |
 | `tagsync_to_itunes.py` | TagSync CSV → Music.app (comments, ratings, genre, label) |
+| `tagsync_bridge.py` | Wi-Fi bridge: live Rekordbox library + queued writes (beta) |
 | `rekordbox_sync.py` | TagSync CSV → patched Rekordbox XML (legacy alternative) |
 
 ---
