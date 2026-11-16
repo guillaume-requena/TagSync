@@ -163,6 +163,14 @@ Every endpoint except `/status` needs the header `X-TagSync-Token: <token>`.
 - Each write first backs up `master.db` to `data/backups/`, keeping the last 10 copies.
 
 Unlike `rekordbox_write_mytags.py`, the bridge also **removes** tags and writes **rating**, **genre** and **label**.
+
+**Music.app stays in step.** Right after each Rekordbox write, the bridge sets the same **rating**
+and **genre** in Music.app and writes the **label** into the audio file (TPUB for MP3, Publisher for
+M4A; WAV/AIFF labels are skipped and reported). So a later *Get Track Info from iTunes* in
+Rekordbox, or the next Finder sync to the iPhone, doesn't bring back old values. Comments are
+never touched. The first time, macOS asks to allow Terminal (or Python) to control Music.
+Results are in `/history` under `music`. Turn it off with `--no-music`; it is always off with
+`--db-dir`, because Music.app and the audio files are the real ones.
 Tracks it can't match (by Title + Artist) are reported in `/history` and dropped from the queue.
 
 To try it without touching your real library, copy `master.db` and `masterPlaylists6.xml`

@@ -112,8 +112,9 @@ def rekordbox_running() -> bool:
 # ── Library (read) ────────────────────────────────────────────────────────────
 
 class Bridge:
-    def __init__(self, db_dir: str | None):
+    def __init__(self, db_dir: str | None, music_sync: bool = False):
         self.db_dir = db_dir or ""
+        self.music_sync = music_sync
         self.lock = threading.RLock()
         self._library_cache: dict | None = None
         self._library_mtime: float | None = None
@@ -189,15 +190,20 @@ class Bridge:
                 db.close()
 
             write_json(QUEUE_PATH, [])
-            entry = {"appliedAt": iso_now(), "backup": backup.name, "results": results}
+            self._library_cache = None
+
+        # Outside the lock: Music.app can take a while and the phone may be pulling.
+        music = sync_music(results) if self.music_sync else {"status": "disabled"}
+
+        with self.lock:
+            entry = {"appliedAt": iso_now(), "backup": backup.name, "results": results, "music": music}
             history = read_json(HISTORY_PATH, [])
             history.append(entry)
             write_json(HISTORY_PATH, history[-50:])
             self.last_apply = entry
-            self._library_cache = None
-            summary = summarise(results)
-            print(f"[apply] {summary} (backup: {backup.name})")
-            return {"status": "applied", "summary": summary, **entry}
+        summary = summarise(results, music)
+        print(f"[apply] {summary} (backup: {backup.name})")
+        return {"status": "applied", "summary": summary, **entry}
 
     def apply_loop(self) -> None:
         while True:
@@ -430,6 +436,10 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             res["label"] = {"from": content.LabelName or "", "to": change["label"]}
             content.LabelID = label.ID
 
+        wanted = {k: change[k] for k in ("rating", "genre", "label") if change.get(k)}
+        if wanted:
+            res["music"] = {**wanted, "path": content.FolderPath or ""}
+
         res["status"] = "applied"
         results.append(res)
     return results
@@ -462,7 +472,7 @@ def new_my_tag(id_: str, name: str, parent: str, seq: int, attribute: int) -> Dj
                             created_at=now(), updated_at=now())
 
 
-def summarise(results: list[dict]) -> str:
+def summarise(results: list[dict], music: dict | None = None) -> str:
     applied = [r for r in results if r.get("status") == "applied"]
     missing = [r for r in results if r.get("status") == "not_found"]
     added = sum(len(r["added"]) for r in applied)
@@ -471,7 +481,117 @@ def summarise(results: list[dict]) -> str:
     genres = sum(1 for r in applied if "genre" in r)
     labels = sum(1 for r in applied if "label" in r)
     return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
-            f"{ratings} rating(s), {genres} genre(s), {labels} label(s); {len(missing)} not found")
+            f"{ratings} rating(s), {genres} genre(s), {labels} label(s); {len(missing)} not found"
+            + music_summary(music))
+
+
+# ── Music.app (keeps the iTunes/Music library in step with Rekordbox) ──────────
+
+def music_summary(music: dict | None) -> str:
+    if not music or music.get("status") in (None, "disabled", "nothing_to_do"):
+        return ""
+    if music["status"] == "error":
+        return f" | Music.app: error ({music.get('error', '')[:80]})"
+    return (f" | Music.app: {music['updated']} updated, {len(music['notFound'])} not found, "
+            f"{len(music['ambiguous'])} ambiguous; labels in files: {music['labelsWritten']}")
+
+
+def build_music_script(updates: list[dict], write: bool) -> str:
+    """One AppleScript for all tracks. Matches by name + artist; when several Music
+    tracks match, uses the one whose file is the Rekordbox file. Returns one line per
+    track: OK|NOTFOUND|AMBIGUOUS|ERROR <tab> index <tab> details."""
+    from tagsync_to_itunes import escape_as
+    lines = ['set _out to ""', 'tell application "Music"']
+    for i, u in enumerate(updates):
+        t, a, p = escape_as(u["title"]), escape_as(u["artist"]), escape_as(u.get("path", ""))
+        lines += [
+            "    try",
+            f'        set _ms to (every file track of library playlist 1 whose name is "{t}" and artist is "{a}")',
+            "        set _t to missing value",
+            "        if (count of _ms) is 1 then",
+            "            set _t to item 1 of _ms",
+            "        else",
+            "            repeat with _c in _ms",
+            "                try",
+            f'                    if POSIX path of ((location of _c) as alias) is "{p}" then set _t to contents of _c',
+            "                end try",
+            "            end repeat",
+            "        end if",
+            "        if _t is missing value then",
+            f'            if (count of _ms) is 0 then set _out to _out & "NOTFOUND\t{i}\n"',
+            f'            if (count of _ms) > 1 then set _out to _out & "AMBIGUOUS\t{i}\n"',
+            "        else",
+        ]
+        if write:
+            if u.get("rating"):
+                lines.append(f"            set rating of _t to {int(u['rating']) * 20}")
+            if u.get("genre"):
+                lines.append(f'            set genre of _t to "{escape_as(u["genre"])}"')
+        lines += [
+            f'            set _out to _out & "OK\t{i}\t" & (rating of _t) & "\t" & (genre of _t) & "\n"',
+            "        end if",
+            "    on error _e",
+            f'        set _out to _out & "ERROR\t{i}\t" & _e & "\n"',
+            "    end try",
+        ]
+    lines += ["end tell", "return _out"]
+    return "\n".join(lines)
+
+
+def run_music_script(updates: list[dict], write: bool) -> list[tuple[str, int, str]]:
+    script = build_music_script(updates, write)
+    proc = subprocess.run(["osascript", "-"], input=script, capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr.strip() or "osascript failed")
+    rows = []
+    for line in proc.stdout.strip().splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2 and parts[1].isdigit():
+            rows.append((parts[0], int(parts[1]), "\t".join(parts[2:])))
+    return rows
+
+
+def sync_music(results: list[dict]) -> dict:
+    """After a Rekordbox write: set the same rating/genre in Music.app and write the
+    label into the audio file (TPUB / Publisher), so a later "Get Track Info from
+    iTunes" in Rekordbox doesn't bring back old values."""
+    updates = [{"title": r["title"], "artist": r["artist"], **r["music"]}
+               for r in results if r.get("status") == "applied" and r.get("music")]
+    if not updates:
+        return {"status": "nothing_to_do"}
+    out = {"status": "done", "updated": 0, "notFound": [], "ambiguous": [], "errors": [],
+           "labelsWritten": 0, "labelErrors": []}
+    music_updates = [u for u in updates if u.get("rating") or u.get("genre")]
+    if music_updates:
+        try:
+            rows = run_music_script(music_updates, write=True)
+        except Exception as exc:
+            return {**out, "status": "error", "error": str(exc)}
+        for kind, i, detail in rows:
+            name = f"{music_updates[i]['title']} — {music_updates[i]['artist']}"
+            if kind == "OK":
+                out["updated"] += 1
+            elif kind == "NOTFOUND":
+                out["notFound"].append(name)
+            elif kind == "AMBIGUOUS":
+                out["ambiguous"].append(name)
+            else:
+                out["errors"].append(f"{name}: {detail}")
+    for u in updates:
+        if not u.get("label"):
+            continue
+        try:
+            from tagsync_to_itunes import write_label_to_file, MUTAGEN_AVAILABLE
+        except ImportError:
+            MUTAGEN_AVAILABLE = False
+        if not MUTAGEN_AVAILABLE:
+            out["labelErrors"].append("mutagen not installed (pip install mutagen)")
+            break
+        if u.get("path") and write_label_to_file(u["path"], u["label"], dry_run=False):
+            out["labelsWritten"] += 1
+        else:
+            out["labelErrors"].append(f"{u['title']} — {u['artist']}")
+    return out
 
 
 def backup_master_db(master: Path) -> Path:
@@ -593,17 +713,24 @@ def main() -> None:
                         help="Rekordbox data folder (default: auto-detect). Point at a copy to test safely.")
     parser.add_argument("--data-dir", default=None,
                         help="Where the queue, history, token and backups live (default: data/)")
+    parser.add_argument("--no-music", action="store_true",
+                        help="Don't update Music.app / audio files after writing to Rekordbox")
     parser.add_argument("--no-bonjour", action="store_true")
     args = parser.parse_args()
     if args.data_dir:
         set_data_dir(Path(args.data_dir).resolve())
 
-    bridge = Bridge(args.db_dir)
+    # Music.app and the audio files are always the REAL ones, so never touch them while
+    # testing against a copy of the Rekordbox database.
+    music_sync = not args.no_music and not args.db_dir
+    bridge = Bridge(args.db_dir, music_sync=music_sync)
     token = load_token()
     print(f"Rekordbox database : {bridge.master_db_path()}")
     lib = bridge.library()
     print(f"Library            : {lib['trackCount']} tracks, {len(lib['playlists'])} playlists")
     print(f"Pending changes    : {len(bridge.pending())}")
+    print(f"Music.app sync     : {'on (rating, genre, label in files)' if music_sync else 'off'}"
+          + ("  — off because --db-dir points at a copy" if args.db_dir and not args.no_music else ""))
 
     threading.Thread(target=bridge.apply_loop, daemon=True).start()
     bonjour = None if args.no_bonjour else advertise_bonjour(args.port)
