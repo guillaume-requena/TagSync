@@ -708,6 +708,21 @@ def load_token() -> str:
     return token
 
 
+def launchd_sockets(name: str = "Listener") -> list[socket.socket]:
+    """Sockets that launchd opened for us (on-demand start, see install_bridge.sh)."""
+    import ctypes
+    libc = ctypes.CDLL(None)
+    fds = ctypes.POINTER(ctypes.c_int)()
+    count = ctypes.c_size_t()
+    err = libc.launch_activate_socket(name.encode(), ctypes.byref(fds), ctypes.byref(count))
+    if err != 0:
+        raise SystemExit(f"[Error] launch_activate_socket failed ({err}) — run this via install_bridge.sh, "
+                         "or without --launchd")
+    socks = [socket.socket(fileno=fds[i]) for i in range(count.value)]
+    libc.free(fds)
+    return socks
+
+
 def lan_ip() -> str:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -741,6 +756,9 @@ def main() -> None:
                         help="Quit after MINUTES without phone activity and nothing waiting "
                              "to be written (0 = never)")
     parser.add_argument("--no-bonjour", action="store_true")
+    parser.add_argument("--launchd", action="store_true",
+                        help="Started on demand by launchd (install_bridge.sh): use the socket it "
+                             "hands over; launchd also does the Bonjour advert")
     args = parser.parse_args()
     if args.data_dir:
         set_data_dir(Path(args.data_dir).resolve())
@@ -751,16 +769,25 @@ def main() -> None:
     bridge = Bridge(args.db_dir, music_sync=music_sync)
     token = load_token()
     print(f"Rekordbox database : {bridge.master_db_path()}")
-    lib = bridge.library()
-    print(f"Library            : {lib['trackCount']} tracks, {len(lib['playlists'])} playlists")
+    if not args.launchd:  # under launchd the phone is already waiting: build it on first /library
+        lib = bridge.library()
+        print(f"Library            : {lib['trackCount']} tracks, {len(lib['playlists'])} playlists")
     print(f"Pending changes    : {len(bridge.pending())}")
     print(f"Music.app sync     : {'on (rating, genre, label in files)' if music_sync else 'off'}"
           + ("  — off because --db-dir points at a copy" if args.db_dir and not args.no_music else ""))
 
     threading.Thread(target=bridge.apply_loop, daemon=True).start()
-    bonjour = None if args.no_bonjour else advertise_bonjour(args.port)
+    bonjour = None if (args.no_bonjour or args.launchd) else advertise_bonjour(args.port)
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
+    if args.launchd:
+        sock = launchd_sockets()[0]
+        server = ThreadingHTTPServer(sock.getsockname()[:2], make_handler(bridge, token),
+                                     bind_and_activate=False)
+        server.socket.close()
+        server.socket = sock
+        args.port = sock.getsockname()[1]
+    else:
+        server = ThreadingHTTPServer((args.host, args.port), make_handler(bridge, token))
 
     # Closing the Terminal window (SIGHUP) or `kill` (SIGTERM) must also stop the
     # Bonjour advert, otherwise the phone keeps finding a bridge that isn't there.

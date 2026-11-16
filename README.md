@@ -142,16 +142,27 @@ sent to Rekordbox instead of deleted.
 
 ### On the Mac
 
-**Easiest:** double-click **`TagSync Bridge.command`** (you can drag it to the Dock). It starts
-the bridge on your real Rekordbox library and quits by itself after 30 minutes without activity
-from the phone — after finishing any write still waiting for Rekordbox to close. It doesn't need
-to run all the time: start it when you want to sync. Phone edits wait on the phone until then.
+**Install once, then forget it:**
+
+```bash
+./install_bridge.sh
+```
+
+Nothing runs in the background afterwards. macOS listens on port 8765 and advertises the Mac on
+Bonjour; when the iPhone syncs, macOS starts the bridge by itself, and the bridge quits after
+10 minutes without activity (after finishing any write still waiting for Rekordbox to close).
+
+- The bridge is copied to `~/Library/Application Support/TagSync/` (background processes may not
+  read `~/Documents`). Its token, queue, history and Rekordbox backups live in `data/` there.
+- Log: `~/Library/Logs/TagSync/bridge.log`
+- After changing `tagsync_bridge.py`, run `./install_bridge.sh` again to update the installed copy.
+- Uninstall: `./install_bridge.sh --uninstall` (keeps the token, history and backups).
 
 Switching between a test copy and the real library is safe: the app notices it is talking to a
 different Rekordbox library and does a careful sync that keeps every phone edit and sends
 whatever that library is missing.
 
-Or from a terminal:
+Or run it by hand from a terminal (uninstall the on-demand version first, or use another `--port`):
 
 ```bash
 python3 tagsync_bridge.py            # listens on port 8765, advertised on Bonjour as _tagsync._tcp
