@@ -24,7 +24,6 @@
 		A016 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B016 /* MiniPlayerView.swift */; };
 		A017 /* ArtistListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B017 /* ArtistListView.swift */; };
 		A018 /* GenreListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B018 /* GenreListView.swift */; };
-		A026 /* LabelListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026 /* LabelListView.swift */; };
 		A019 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B019 /* NowPlayingView.swift */; };
 		A020 /* PlaybackProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B020 /* PlaybackProgress.swift */; };
 		A021 /* CamelotKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B021 /* CamelotKey.swift */; };
@@ -32,6 +31,7 @@
 		A023 /* PlaylistSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B023 /* PlaylistSelectorSheet.swift */; };
 		A024 /* PlaylistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B024 /* PlaylistsView.swift */; };
 		A025 /* ChangesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B025 /* ChangesView.swift */; };
+		A026 /* LabelListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026 /* LabelListView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -49,18 +49,18 @@
 		B012 /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
 		B013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B014 /* PlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerController.swift; sourceTree = "<group>"; };
+		B015 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
+		B016 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
+		B017 /* ArtistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistListView.swift; sourceTree = "<group>"; };
+		B018 /* GenreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenreListView.swift; sourceTree = "<group>"; };
+		B019 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		B020 /* PlaybackProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackProgress.swift; sourceTree = "<group>"; };
 		B021 /* CamelotKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CamelotKey.swift; sourceTree = "<group>"; };
 		B022 /* PlaylistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistStore.swift; sourceTree = "<group>"; };
 		B023 /* PlaylistSelectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistSelectorSheet.swift; sourceTree = "<group>"; };
 		B024 /* PlaylistsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistsView.swift; sourceTree = "<group>"; };
-		B015 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
-		B016 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
-		B017 /* ArtistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistListView.swift; sourceTree = "<group>"; };
-		B018 /* GenreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenreListView.swift; sourceTree = "<group>"; };
-		B026 /* LabelListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelListView.swift; sourceTree = "<group>"; };
-		B019 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		B025 /* ChangesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangesView.swift; sourceTree = "<group>"; };
+		B026 /* LabelListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabelListView.swift; sourceTree = "<group>"; };
 		PROD /* TagSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -316,6 +316,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TagSync/Info.plist;
@@ -396,6 +397,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = TagSync/Info.plist;
