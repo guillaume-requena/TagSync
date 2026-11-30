@@ -187,6 +187,7 @@ final class ChartNav {
 
 struct GraphView: View {
     let mode: DisplayMode
+    @Binding var selection: Set<Track.ID>
     var library = Library.shared
     var player = Player.shared
     @AppStorage("graphColorBy") private var colorBy: ColorBy = .genre
@@ -431,6 +432,7 @@ struct GraphView: View {
                     guard let p = nearest(to: location, in: points, proxy: proxy, plotOrigin: plot.origin),
                           let t = library.byId[p.id] else { return }
                     let order = points.compactMap { library.byId[$0.id] }.sorted { ($0.bpm, $0.key) < ($1.bpm, $1.key) }
+                    selection = [t.id]
                     player.play(t, in: order)
                 }
             if let p = hovered {

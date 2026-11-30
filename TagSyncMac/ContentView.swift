@@ -11,6 +11,7 @@ struct ContentView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230)
         } detail: {
+            HStack(spacing: 0) {
             VStack(spacing: 0) {
                 FilterBar()
                 Divider()
@@ -29,16 +30,20 @@ struct ContentView: View {
                 } else if mode == .list {
                     TrackTableView(selection: $selection)
                 } else {
-                    GraphView(mode: mode)
+                    GraphView(mode: mode, selection: $selection)
                 }
+            }
+            // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
+            if showInspector {
+                Divider()
+                InspectorView(selection: selection)
+                    .frame(width: 270)
+                    .transition(.move(edge: .trailing))
+            }
             }
             .navigationTitle(library.sourceTitle)
             .navigationSubtitle(subtitle)
             .searchable(text: $library.search, placement: .toolbar, prompt: "Titre, artiste, label, tag…")
-            .inspector(isPresented: $showInspector) {
-                InspectorView(selection: selection)
-                    .inspectorColumnWidth(min: 220, ideal: 260)
-            }
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     Picker("Affichage", selection: $mode) {
@@ -55,7 +60,7 @@ struct ContentView: View {
                         Label("Recharger", systemImage: "arrow.clockwise")
                     }
                     .help("Relire la bibliothèque Rekordbox")
-                    Button { showInspector.toggle() } label: {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { showInspector.toggle() } } label: {
                         Label("Infos", systemImage: "sidebar.trailing")
                     }
                 }
