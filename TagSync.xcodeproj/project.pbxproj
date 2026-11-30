@@ -44,6 +44,7 @@
 		M008 /* FilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = N008 /* FilterBar.swift */; };
 		M009 /* PlayerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = N009 /* PlayerBar.swift */; };
 		M010 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N010 /* InspectorView.swift */; };
+		M011 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N011 /* ArtworkView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -87,6 +88,7 @@
 		N009 /* PlayerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBar.swift; sourceTree = "<group>"; };
 		N010 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
 		PROD_MAC /* TagSyncMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSyncMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		N011 /* ArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -188,6 +190,7 @@
 				N008 /* FilterBar.swift */,
 				N009 /* PlayerBar.swift */,
 				N010 /* InspectorView.swift */,
+				N011 /* ArtworkView.swift */,
 			);
 			path = TagSyncMac;
 			sourceTree = "<group>";
@@ -333,6 +336,7 @@
 				M008 /* FilterBar.swift in Sources */,
 				M009 /* PlayerBar.swift in Sources */,
 				M010 /* InspectorView.swift in Sources */,
+				M011 /* ArtworkView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

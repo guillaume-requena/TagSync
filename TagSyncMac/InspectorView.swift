@@ -13,6 +13,7 @@ struct InspectorView: View {
         if let t = track {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    ArtworkView(track: t)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.headline).textSelection(.enabled)
                         Text(t.artist).foregroundStyle(.secondary).textSelection(.enabled)
