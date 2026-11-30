@@ -21,8 +21,9 @@ struct PlayerBar: View {
                 Text(player.current?.title ?? "Rien en lecture").font(.callout.weight(.medium)).lineLimit(1)
                 if let error = player.errorMessage {
                     Text(error).font(.caption).foregroundStyle(.red).lineLimit(1).help(error)
-                } else {
-                    Text(player.current.map { [$0.artist, $0.bpmText, $0.key].filter { !$0.isEmpty }.joined(separator: " · ") } ?? " ")
+                } else if let t = player.current {
+                    // No empty second line when nothing plays, so "Rien en lecture" stays centred.
+                    Text([t.artist, t.bpmText, t.key].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
