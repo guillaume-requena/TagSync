@@ -90,7 +90,13 @@ cat > "$PLIST" <<EOF
 </plist>
 EOF
 
+# Replace a previous install. bootout returns before the old bridge has exited, and
+# bootstrapping while it is still around fails with "5: Input/output error".
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+for _ in $(seq 1 30); do
+    launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || break
+    sleep 0.5
+done
 launchctl bootstrap "$DOMAIN" "$PLIST"
 
 echo "TagSync bridge installed — it starts by itself when the iPhone syncs."

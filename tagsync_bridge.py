@@ -24,6 +24,11 @@ data/bridge_token.txt):
                     addTags / removeTags: [{"category": "style", "name": "Dark"}]
                     rating: 0-5, genre: str, label: str (all optional)
     POST /apply     apply the queue now (409 if Rekordbox is open)
+    GET  /tracks    every track with its Rekordbox id, file path, tags and metadata,
+                    plus playlists with track ids (used by the Mac app)
+    POST /playlists {"playlists": [{"name": str, "trackIds": [id, ...]}  |  {"name": str, "delete": true}]}
+                    creates / replaces / deletes playlists inside the Rekordbox folder
+                    "TagSync" (other playlists are never modified)
     GET  /history   results of past applies
 
 Usage:
@@ -68,6 +73,9 @@ TOKEN_PATH = DATA_DIR / "bridge_token.txt"
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 10
 APPLY_POLL_SECONDS = 10
+
+# Playlists written by TagSync live in this top-level Rekordbox folder; nothing else is touched.
+TAGSYNC_FOLDER = "TagSync"
 
 # TagSync category id ↔ Rekordbox My Tag category name
 CATEGORIES = {"energy": "Energy", "style": "Style", "components": "Components", "situation": "Situation"}
@@ -159,7 +167,22 @@ class Bridge:
                 finally:
                     db.close()
                 self._library_mtime = mtime
-            return overlay_pending(self._library_cache, self.pending())
+            lib = overlay_pending(self._library_cache, self.pending())
+            return {k: v for k, v in lib.items() if k != "tracks"}
+
+    def tracks(self) -> dict:
+        """Everything the Mac app needs, with pending changes already applied."""
+        with self.lock:
+            self.library()  # refresh the cache if master.db changed
+            lib = overlay_pending(self._library_cache, self.pending())
+            tracks = []
+            for t in lib["tracks"]:
+                entry = lib["tags"].get(f"{t['title']}|||{t['artist']}", {})
+                tracks.append({**t, **{k: entry.get(k) for k in
+                                       ("energy", "style", "components", "situation",
+                                        "rating", "genre", "label")}})
+            return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
+                    "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
     # ── Queue ────────────────────────────────────────────────────────────────
 
@@ -177,6 +200,26 @@ class Bridge:
             write_json(QUEUE_PATH, queue)
             return queue
 
+    def enqueue_playlists(self, ops: list[dict]) -> list[dict]:
+        clean = [validate_playlist_op(o) for o in ops]
+        with self.lock:
+            known = set()
+            if self._library_cache is not None:
+                known = {t["id"] for t in self._library_cache["tracks"]}
+            for o in clean:
+                missing = [i for i in o.get("trackIds", []) if known and i not in known]
+                if missing:
+                    raise BadRequest(f"unknown track id(s) in {o['name']!r}: {missing[:5]}")
+            queue = self.pending()
+            for o in clean:
+                queue = [q for q in queue if not (q.get("kind") == "playlist"
+                                                  and q["name"].lower() == o["name"].lower())]
+                o["id"] = str(uuid.uuid4())
+                o["receivedAt"] = iso_now()
+                queue.append(o)
+            write_json(QUEUE_PATH, queue)
+            return queue
+
     # ── Apply (write) ────────────────────────────────────────────────────────
 
     def apply(self) -> dict:
@@ -190,7 +233,8 @@ class Bridge:
             backup = backup_master_db(self.master_db_path())
             db = self.open_db()
             try:
-                results = apply_changes(db, queue)
+                results = apply_changes(db, [q for q in queue if q.get("kind") != "playlist"])
+                results += apply_playlists(db, [q for q in queue if q.get("kind") == "playlist"])
                 db.commit()
             except Exception as exc:  # leave the queue untouched on failure
                 db.rollback()
@@ -247,6 +291,7 @@ def build_library(db: Rekordbox6Database) -> dict:
             tags_by_content.setdefault(s.ContentID, []).append(v)
 
     tags: dict[str, dict] = {}
+    track_rows: list[dict] = []
     title_artist_by_id: dict[str, dict] = {}
     for c in db.get_content():
         if c.rb_local_deleted or not c.Title:
@@ -254,6 +299,12 @@ def build_library(db: Rekordbox6Database) -> dict:
         title = c.Title.strip()
         artist = (c.ArtistName or "").strip()
         title_artist_by_id[c.ID] = {"title": title, "artist": artist}
+        path = c.FolderPath or ""
+        track_rows.append({"id": c.ID, "title": title, "artist": artist,
+                           "album": c.AlbumName or "", "bpm": round((c.BPM or 0) / 100, 2),
+                           "key": normalise_key(c.KeyName or ""), "duration": int(c.Length or 0),
+                           "path": path, "playable": path.startswith("/") and Path(path).exists(),
+                           "addedAt": c.created_at.isoformat(timespec="seconds") if c.created_at else None})
 
         entry = {"energy": [], "style": [], "components": [], "situation": [],
                  "rekordboxTags": [],
@@ -273,7 +324,7 @@ def build_library(db: Rekordbox6Database) -> dict:
 
     playlists = build_playlists(db, title_artist_by_id)
     return {"version": VERSION, "generatedAt": iso_now(), "trackCount": len(tags),
-            "tags": tags, "playlists": playlists, "myTags": my_tag_catalog}
+            "tags": tags, "playlists": playlists, "myTags": my_tag_catalog, "tracks": track_rows}
 
 
 def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict]) -> list[dict]:
@@ -297,9 +348,12 @@ def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict])
         if p.Attribute != 0:  # 1 = folder, 4 = smart playlist (not resolved)
             continue
         songs = sorted(songs_by_playlist.get(p.ID, []), key=lambda s: s.TrackNo or 0)
-        tracks = [title_artist_by_id[s.ContentID] for s in songs if s.ContentID in title_artist_by_id]
-        if tracks:
-            result.append({"name": p.Name, "folderPath": folder_path(p), "tracks": tracks})
+        songs = [s for s in songs if s.ContentID in title_artist_by_id]
+        tracks = [title_artist_by_id[s.ContentID] for s in songs]
+        folder = folder_path(p)
+        if tracks or folder == TAGSYNC_FOLDER:
+            result.append({"id": p.ID, "name": p.Name, "folderPath": folder, "tracks": tracks,
+                           "trackIds": [s.ContentID for s in songs]})
     return result
 
 
@@ -309,6 +363,27 @@ def overlay_pending(library: dict, queue: list[dict]) -> dict:
     if not queue:
         return library
     result = dict(library)
+    ops = [q for q in queue if q.get("kind") == "playlist"]
+    queue = [q for q in queue if q.get("kind") != "playlist"]
+    if ops:
+        by_id = {t["id"]: {"title": t["title"], "artist": t["artist"]} for t in library["tracks"]}
+        playlists = list(library["playlists"])
+        for op in ops:
+            idx = next((i for i, p in enumerate(playlists) if p["folderPath"] == TAGSYNC_FOLDER
+                        and p["name"].lower() == op["name"].lower()), None)
+            if op.get("delete"):
+                if idx is not None:
+                    playlists.pop(idx)
+                continue
+            ids = [i for i in op["trackIds"] if i in by_id]
+            entry = {"id": playlists[idx]["id"] if idx is not None else None, "name": op["name"],
+                     "folderPath": TAGSYNC_FOLDER, "tracks": [by_id[i] for i in ids],
+                     "trackIds": ids, "pending": True}
+            if idx is None:
+                playlists.append(entry)
+            else:
+                playlists[idx] = entry
+        result["playlists"] = playlists
     tags = dict(library["tags"])
     index = {k.lower(): k for k in tags}
     for change in queue:
@@ -375,6 +450,57 @@ def validate_change(c) -> dict:
         if c.get(field) is not None:
             out[field] = str(c[field]).strip()
     return out
+
+
+def validate_playlist_op(o) -> dict:
+    if not isinstance(o, dict):
+        raise BadRequest("each playlist must be an object")
+    name = str(o.get("name") or "").strip()
+    if not name:
+        raise BadRequest("playlist is missing 'name'")
+    if o.get("delete"):
+        return {"kind": "playlist", "name": name, "delete": True}
+    ids = o.get("trackIds")
+    if not isinstance(ids, list) or not all(isinstance(i, (str, int)) for i in ids):
+        raise BadRequest(f"playlist {name!r}: 'trackIds' must be a list of track ids")
+    return {"kind": "playlist", "name": name, "trackIds": [str(i) for i in ids]}
+
+
+def apply_playlists(db: Rekordbox6Database, ops: list[dict]) -> list[dict]:
+    """Create / replace / delete playlists inside the top-level "TagSync" folder only."""
+    if not ops:
+        return []
+    nodes = [p for p in db.get_playlist() if not p.rb_local_deleted]
+    folder = next((p for p in nodes if p.ParentID == "root" and p.Attribute == 1
+                   and p.Name == TAGSYNC_FOLDER), None)
+    results = []
+    for op in ops:
+        res = {"id": op.get("id"), "kind": "playlist", "name": op["name"]}
+        if folder is None and not op.get("delete"):
+            folder = db.create_playlist_folder(TAGSYNC_FOLDER)
+        existing = None
+        if folder is not None:
+            existing = next((p for p in db.get_playlist(ParentID=folder.ID)
+                             if not p.rb_local_deleted and p.Attribute == 0
+                             and p.Name.lower() == op["name"].lower()), None)
+        if op.get("delete"):
+            if existing is not None:
+                db.delete_playlist(existing)
+            res["status"] = "deleted" if existing is not None else "not_found"
+            results.append(res)
+            continue
+        playlist = existing or db.create_playlist(op["name"], parent=folder)
+        for song in list(db.get_playlist_songs(PlaylistID=playlist.ID)):
+            db.remove_from_playlist(playlist, song)
+        added = 0
+        for cid in op["trackIds"]:
+            if db.get_content(ID=cid) is not None:
+                db.add_to_playlist(playlist, cid)
+                added += 1
+        res.update(status="applied", created=existing is None, tracks=added,
+                   missing=len(op["trackIds"]) - added)
+        results.append(res)
+    return results
 
 
 def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
@@ -482,6 +608,8 @@ def new_my_tag(id_: str, name: str, parent: str, seq: int, attribute: int) -> Dj
 
 
 def summarise(results: list[dict], music: dict | None = None) -> str:
+    lists = [r for r in results if r.get("kind") == "playlist"]
+    results = [r for r in results if r.get("kind") != "playlist"]
     applied = [r for r in results if r.get("status") == "applied"]
     missing = [r for r in results if r.get("status") == "not_found"]
     added = sum(len(r["added"]) for r in applied)
@@ -489,8 +617,11 @@ def summarise(results: list[dict], music: dict | None = None) -> str:
     ratings = sum(1 for r in applied if "rating" in r)
     genres = sum(1 for r in applied if "genre" in r)
     labels = sum(1 for r in applied if "label" in r)
+    if lists and not results:
+        return f"{len(lists)} playlist(s) written"
     return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
             f"{ratings} rating(s), {genres} genre(s), {labels} label(s); {len(missing)} not found"
+            + (f"; {len(lists)} playlist(s) written" if lists else "")
             + music_summary(music))
 
 
@@ -665,6 +796,8 @@ def make_handler(bridge: Bridge, token: str):
                     return self.send_json(200, bridge.library())
                 if path == "/changes":
                     return self.send_json(200, {"pending": bridge.pending()})
+                if path == "/tracks":
+                    return self.send_json(200, bridge.tracks())
                 if path == "/history":
                     return self.send_json(200, {"history": read_json(HISTORY_PATH, [])})
                 self.send_json(404, {"error": f"unknown endpoint {path}"})
@@ -684,6 +817,15 @@ def make_handler(bridge: Bridge, token: str):
                         raise BadRequest("body must be {\"changes\": [...]}")
                     queue = bridge.enqueue(changes)
                     return self.send_json(202, {"queued": len(changes), "pending": len(queue),
+                                                "rekordboxRunning": rekordbox_running()})
+                if path == "/playlists":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    ops = body.get("playlists") if isinstance(body, dict) else None
+                    if not isinstance(ops, list):
+                        raise BadRequest("body must be {\"playlists\": [...]}")
+                    queue = bridge.enqueue_playlists(ops)
+                    return self.send_json(202, {"queued": len(ops), "pending": len(queue),
                                                 "rekordboxRunning": rekordbox_running()})
                 if path == "/apply":
                     result = bridge.apply()

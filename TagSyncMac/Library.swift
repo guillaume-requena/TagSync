@@ -1,0 +1,277 @@
+import Foundation
+import Observation
+
+enum Source: Hashable {
+    case library
+    case playlist(String)   // Playlist.id
+}
+
+/// The Rekordbox library as served by the bridge, plus filters and edits.
+/// Edits are applied here at once and queued on the bridge, which writes them to
+/// Rekordbox as soon as Rekordbox is closed.
+@MainActor
+@Observable
+final class Library {
+    static let shared = Library()
+
+    private(set) var tracks: [Track] = []
+    private(set) var byId: [String: Track] = [:]
+    private(set) var playlists: [Playlist] = []
+    private(set) var myTags: [TagCategory: [String]] = [:]
+    private(set) var tagsyncFolder = "TagSync"
+    private(set) var status: BridgeStatus?
+    private(set) var isLoading = false
+    private(set) var loadedOnce = false
+    var errorMessage: String?
+
+    // Navigation & filters
+    var source: Source = .library
+    var search = ""
+    var requiredTags: Set<String> = []
+    var minRating = 0
+    var genre: String?
+    var bpmMin: Double?
+    var bpmMax: Double?
+    var compatibleKey: String?      // Camelot key the list must mix with
+
+    private var lastApplyStamp: String?
+
+    // MARK: Loading
+
+    func refresh() async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let feed = try await BridgeAPI.tracks()
+            tracks = feed.tracks
+            byId = Dictionary(feed.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            playlists = feed.playlists
+            tagsyncFolder = feed.tagsyncFolder
+            var tags: [TagCategory: [String]] = [:]
+            for cat in TagCategory.allCases {
+                var names = feed.myTags[cat.rawValue] ?? []
+                for t in feed.tracks { for n in t.tags(cat) where !names.contains(n) { names.append(n) } }
+                tags[cat] = names
+            }
+            myTags = tags
+            loadedOnce = true
+            errorMessage = nil
+            if case .playlist(let id) = source, playlist(id) == nil { source = .library }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await refreshStatus()
+    }
+
+    func refreshStatus() async {
+        do {
+            let s = try await BridgeAPI.status()
+            let stamp = s.lastApply?.appliedAt
+            let changed = loadedOnce && stamp != lastApplyStamp && lastApplyStamp != nil
+            status = s
+            lastApplyStamp = stamp
+            // Rekordbox was just written (reload real ids), or the bridge wasn't up at launch.
+            if (changed || !loadedOnce) && !isLoading { await refresh() }
+        } catch {
+            status = nil
+        }
+    }
+
+    // MARK: Lists
+
+    func playlist(_ id: String) -> Playlist? { playlists.first { $0.id == id } }
+
+    var currentPlaylist: Playlist? {
+        if case .playlist(let id) = source { return playlist(id) }
+        return nil
+    }
+
+    func isEditable(_ p: Playlist) -> Bool { p.folderPath == tagsyncFolder }
+
+    var setPlaylists: [Playlist] { playlists.filter(isEditable) }
+
+    /// Rekordbox playlists grouped by folder, in Rekordbox order.
+    var rekordboxFolders: [(folder: String, playlists: [Playlist])] {
+        var order: [String] = []
+        var groups: [String: [Playlist]] = [:]
+        for p in playlists where !isEditable(p) {
+            if groups[p.folderPath] == nil { order.append(p.folderPath) }
+            groups[p.folderPath, default: []].append(p)
+        }
+        return order.map { ($0, groups[$0]!) }
+    }
+
+    var sourceTitle: String {
+        currentPlaylist?.name ?? "Bibliothèque"
+    }
+
+    /// Tracks of the current source, before filters (playlist order kept).
+    var sourceTracks: [Track] {
+        if let p = currentPlaylist { return p.trackIds.compactMap { byId[$0] } }
+        return tracks
+    }
+
+    var hasFilters: Bool {
+        !search.isEmpty || !requiredTags.isEmpty || minRating > 0 || genre != nil
+            || bpmMin != nil || bpmMax != nil || compatibleKey != nil
+    }
+
+    func clearFilters() {
+        search = ""; requiredTags = []; minRating = 0; genre = nil
+        bpmMin = nil; bpmMax = nil; compatibleKey = nil
+    }
+
+    var visibleTracks: [Track] {
+        let words = search.lowercased().split(separator: " ").map(String.init)
+        let compatible = compatibleKey.map(Camelot.compatible(with:))
+        return sourceTracks.filter { t in
+            if t.rating < minRating { return false }
+            if let genre, t.genre != genre { return false }
+            if let bpmMin, t.bpm < bpmMin { return false }
+            if let bpmMax, t.bpm > bpmMax { return false }
+            if let compatible, !compatible.contains(t.key.uppercased()) { return false }
+            if !requiredTags.isEmpty, !requiredTags.isSubset(of: Set(t.allTags)) { return false }
+            if !words.isEmpty {
+                let hay = "\(t.title) \(t.artist) \(t.album) \(t.genre) \(t.label) \(t.tagsText)".lowercased()
+                if !words.allSatisfy(hay.contains) { return false }
+            }
+            return true
+        }
+    }
+
+    var genres: [String] {
+        Array(Set(tracks.map(\.genre).filter { !$0.isEmpty })).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+    }
+
+    // MARK: Track edits
+
+    func setRating(_ rating: Int, for id: String) {
+        guard var t = byId[id], t.rating != rating else { return }
+        t.rating = rating
+        update(t)
+        push([BridgeAPI.Change(title: t.title, artist: t.artist, rating: rating)])
+    }
+
+    func toggleTag(_ name: String, _ category: TagCategory, for id: String) {
+        guard var t = byId[id] else { return }
+        var tags = t.tags(category)
+        var change = BridgeAPI.Change(title: t.title, artist: t.artist)
+        let ref = BridgeAPI.TagRef(category: category.rawValue, name: name)
+        if let i = tags.firstIndex(of: name) { tags.remove(at: i); change.removeTags = [ref] }
+        else { tags.append(name); change.addTags = [ref] }
+        t.setTags(tags, for: category)
+        update(t)
+        push([change])
+    }
+
+    func addTagValue(_ name: String, to category: TagCategory) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, !(myTags[category] ?? []).contains(n) else { return }
+        myTags[category, default: []].append(n)
+    }
+
+    private func update(_ t: Track) {
+        byId[t.id] = t
+        if let i = tracks.firstIndex(where: { $0.id == t.id }) { tracks[i] = t }
+    }
+
+    private func push(_ changes: [BridgeAPI.Change]) {
+        Task {
+            do { try await BridgeAPI.send(changes: changes); await refreshStatus() }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+
+    // MARK: Playlist edits (only inside the Rekordbox "TagSync" folder)
+
+    func uniqueName(_ base: String) -> String {
+        let names = Set(setPlaylists.map { $0.name.lowercased() })
+        if !names.contains(base.lowercased()) { return base }
+        var n = 2
+        while names.contains("\(base) \(n)".lowercased()) { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    @discardableResult
+    func createPlaylist(named name: String, with ids: [String] = []) -> Playlist {
+        let p = Playlist(name: uniqueName(name), folderPath: tagsyncFolder, trackIds: ids, pending: true)
+        playlists.append(p)
+        save(p)
+        return p
+    }
+
+    func duplicate(_ p: Playlist) -> Playlist {
+        createPlaylist(named: p.name, with: p.trackIds)
+    }
+
+    func add(_ ids: [String], to playlistId: String, at index: Int? = nil) {
+        edit(playlistId) { list in
+            let new = ids.filter { !list.contains($0) }
+            list.insert(contentsOf: new, at: min(index ?? list.count, list.count))
+        }
+    }
+
+    /// Move `ids` (already in the playlist) so they sit before `beforeId` (or at the end).
+    func move(_ ids: [String], before beforeId: String?, in playlistId: String) {
+        edit(playlistId) { list in
+            let moving = list.filter(ids.contains)
+            let incoming = ids.filter { !list.contains($0) }
+            list.removeAll(where: ids.contains)
+            let at = beforeId.flatMap { list.firstIndex(of: $0) } ?? list.count
+            list.insert(contentsOf: moving + incoming, at: at)
+        }
+    }
+
+    func remove(_ ids: Set<String>, from playlistId: String) {
+        edit(playlistId) { $0.removeAll(where: ids.contains) }
+    }
+
+    func setOrder(_ ids: [String], in playlistId: String) {
+        edit(playlistId) { $0 = ids }
+    }
+
+    func delete(_ p: Playlist) {
+        guard isEditable(p) else { return }
+        playlists.removeAll { $0.id == p.id }
+        if source == .playlist(p.id) { source = .library }
+        Task {
+            do { try await BridgeAPI.send(playlists: [.init(name: p.name, delete: true)]); await refreshStatus() }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private func edit(_ playlistId: String, _ body: (inout [String]) -> Void) {
+        guard let i = playlists.firstIndex(where: { $0.id == playlistId }), isEditable(playlists[i]) else { return }
+        body(&playlists[i].trackIds)
+        playlists[i].pending = true
+        save(playlists[i])
+    }
+
+    private func save(_ p: Playlist) {
+        Task {
+            do { try await BridgeAPI.send(playlists: [.init(name: p.name, trackIds: p.trackIds)]); await refreshStatus() }
+            catch { errorMessage = error.localizedDescription }
+        }
+    }
+
+    func writeNow() async {
+        do { try await BridgeAPI.apply() } catch { errorMessage = error.localizedDescription }
+        await refresh()
+    }
+}
+
+// MARK: – Harmonic mixing
+
+enum Camelot {
+    /// Keys that mix with `key` ("8A"): same key, ±1 on the wheel, and the relative major/minor.
+    static func compatible(with key: String) -> Set<String> {
+        let k = key.uppercased()
+        guard let letter = k.last, letter == "A" || letter == "B", let n = Int(k.dropLast()), (1...12).contains(n)
+        else { return [k] }
+        let other: Character = letter == "A" ? "B" : "A"
+        let up = n % 12 + 1, down = (n + 10) % 12 + 1
+        return ["\(n)\(letter)", "\(up)\(letter)", "\(down)\(letter)", "\(n)\(other)"]
+    }
+}

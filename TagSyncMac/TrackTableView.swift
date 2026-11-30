@@ -1,0 +1,188 @@
+import SwiftUI
+
+struct TrackTableView: View {
+    @Bindable var library = Library.shared
+    @Bindable var player = Player.shared
+    @Binding var selection: Set<Track.ID>
+    @AppStorage("playOnSelect") private var playOnSelect = true
+    @State private var sortOrder: [KeyPathComparator<Track>] = []
+
+    private var rows: [Track] {
+        let visible = library.visibleTracks
+        return sortOrder.isEmpty ? visible : visible.sorted(using: sortOrder)
+    }
+
+    private var editablePlaylist: Playlist? {
+        library.currentPlaylist.flatMap { library.isEditable($0) ? $0 : nil }
+    }
+
+    var body: some View {
+        let rows = self.rows
+        Table(of: Track.self, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("") { t in
+                Button { player.play(t, in: rows) } label: {
+                    Image(systemName: player.current?.id == t.id
+                          ? (player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                          : "play.fill")
+                        .foregroundStyle(player.current?.id == t.id ? Color.accentColor : .secondary)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!t.playable)
+                .help(t.playable ? "Écouter" : "Fichier absent de ce Mac")
+            }
+            .width(22)
+            TableColumn("Titre", value: \.title) { t in
+                Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
+            }
+            .width(min: 140, ideal: 240)
+            TableColumn("Artiste", value: \.artist).width(min: 100, ideal: 170)
+            TableColumn("BPM", value: \.bpm) { t in Text(t.bpmText).monospacedDigit() }
+                .width(min: 36, ideal: 44)
+            TableColumn("Clé", value: \.key) { t in
+                Text(t.key).monospacedDigit()
+                    .foregroundStyle(library.compatibleKey.map { Camelot.compatible(with: $0).contains(t.key.uppercased()) } == true
+                                     ? Color.green : .primary)
+            }
+            .width(min: 30, ideal: 38)
+            TableColumn("Genre", value: \.genre).width(min: 60, ideal: 110)
+            TableColumn("Label", value: \.label).width(min: 60, ideal: 110)
+            TableColumn("Note", value: \.rating) { t in
+                RatingView(rating: t.rating) { library.setRating($0, for: t.id) }
+            }
+            .width(min: 70, ideal: 76)
+            TableColumn("Tags", value: \.tagsText) { t in
+                Text(t.tagsText).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .width(min: 80, ideal: 220)
+            TableColumn("Durée", value: \.duration) { t in
+                Text(t.durationText).monospacedDigit().foregroundStyle(.secondary)
+            }
+            .width(min: 40, ideal: 48)
+        } rows: {
+            ForEach(rows) { t in
+                TableRow(t)
+                    .draggable(dragPayload(for: t, rows: rows))
+                    .dropDestination(for: String.self) { items in
+                        guard let p = editablePlaylist, sortOrder.isEmpty else { return }
+                        let ids = items.flatMap { $0.split(separator: "\n").map(String.init) }
+                        library.move(ids, before: t.id, in: p.id)
+                        player.updateQueue(library.visibleTracks)
+                    }
+            }
+        }
+        .contextMenu(forSelectionType: Track.ID.self) { ids in
+            contextMenu(for: ids, rows: rows)
+        } primaryAction: { ids in
+            if let t = rows.first(where: { ids.contains($0.id) }) { player.play(t, in: rows) }
+        }
+        .onChange(of: selection) { _, new in
+            guard playOnSelect, new.count == 1, let id = new.first, player.current?.id != id,
+                  let t = rows.first(where: { $0.id == id }), t.playable else { return }
+            player.play(t, in: rows)
+        }
+        .onKeyPress(.space) {
+            if player.current == nil, let t = rows.first(where: { selection.contains($0.id) }) {
+                player.play(t, in: rows)
+            } else {
+                player.togglePlay()
+            }
+            return .handled
+        }
+        .onKeyPress(characters: .decimalDigits, phases: .down) { press in
+            guard let n = Int(press.characters) else { return .ignored }
+            player.seek(to: Double(n) / 10)      // 1…9 → 10 %…90 %, 0 → start
+            return .handled
+        }
+        .onKeyPress(.leftArrow) { player.skip(-10); return .handled }
+        .onKeyPress(.rightArrow) { player.skip(10); return .handled }
+        .onDeleteCommand {
+            guard let p = editablePlaylist else { return }
+            library.remove(selection, from: p.id)
+            selection = []
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { footer(rows) }
+        .onChange(of: library.source) { _, _ in sortOrder = [] }
+    }
+
+    private func dragPayload(for t: Track, rows: [Track]) -> String {
+        let ids = selection.contains(t.id) ? rows.map(\.id).filter(selection.contains) : [t.id]
+        return ids.joined(separator: "\n")
+    }
+
+    @ViewBuilder
+    private func contextMenu(for ids: Set<Track.ID>, rows: [Track]) -> some View {
+        let ordered = rows.map(\.id).filter(ids.contains)
+        if let t = rows.first(where: { ids.contains($0.id) }) {
+            Button("Écouter") { player.play(t, in: rows) }.disabled(!t.playable)
+            Button("Afficher les morceaux compatibles (\(t.key))") { library.compatibleKey = t.key }
+                .disabled(t.key.isEmpty)
+            Divider()
+        }
+        Menu("Ajouter à un set") {
+            Button("Nouveau set…") {
+                let p = library.createPlaylist(named: "Nouveau set", with: ordered)
+                library.source = .playlist(p.id)
+            }
+            if !library.setPlaylists.isEmpty { Divider() }
+            ForEach(library.setPlaylists) { p in
+                Button(p.name) { library.add(ordered, to: p.id) }
+            }
+        }
+        if let p = editablePlaylist {
+            Button("Retirer de « \(p.name) »") {
+                library.remove(ids, from: p.id)
+                selection.subtract(ids)
+            }
+        }
+        Divider()
+        Button("Afficher dans le Finder") {
+            let urls = ordered.compactMap { library.byId[$0]?.fileURL }
+            NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+    }
+
+    private func footer(_ rows: [Track]) -> some View {
+        HStack(spacing: 12) {
+            let total = rows.reduce(0) { $0 + $1.duration }
+            Text("\(rows.count) morceau\(rows.count > 1 ? "x" : "") · \(Track.format(seconds: Double(total)))")
+            if let p = editablePlaylist {
+                if !sortOrder.isEmpty {
+                    Button("Garder cet ordre dans le set") {
+                        library.setOrder(rows.map(\.id), in: p.id)
+                        sortOrder = []
+                    }
+                    .help("Le glisser-déposer pour réordonner ne marche que dans l'ordre du set")
+                } else {
+                    Text("Glisse les morceaux pour les réordonner · ⌫ pour retirer")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            Spacer()
+            Toggle("Écouter à la sélection", isOn: $playOnSelect)
+                .toggleStyle(.checkbox)
+                .help("Jouer le morceau dès qu'il est sélectionné (flèches ↑ ↓ pour passer en revue)")
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+}
+
+struct RatingView: View {
+    let rating: Int
+    var onSet: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(1...5, id: \.self) { n in
+                Image(systemName: n <= rating ? "star.fill" : "star")
+                    .font(.system(size: 9))
+                    .foregroundStyle(n <= rating ? Color.orange : Color.secondary.opacity(0.4))
+                    .contentShape(Rectangle())
+                    .onTapGesture { onSet(n == rating ? 0 : n) }
+            }
+        }
+    }
+}

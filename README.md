@@ -205,6 +205,36 @@ python3 tagsync_bridge.py --db-dir /path/to/copy --data-dir /path/to/scratch
 
 ---
 
+## Mac app: browse, listen and build sets
+
+`TagSyncMac` (target in `TagSync.xcodeproj`) is a macOS app that reads the Rekordbox library
+through the bridge on the same Mac. Rekordbox doesn't need to be open.
+
+- **Library**: every Rekordbox track with BPM, key (Camelot), genre, label, rating and My Tags.
+  Search, plus filters by tag, genre, minimum rating, BPM range and keys compatible with the
+  track playing.
+- **Listening**: audio files are played straight from disk. Click ▶ (or just select a row: the
+  "Écouter à la sélection" option, then ↑ ↓ to audition), tracks follow on automatically.
+  Space = play/pause, ← → = ±10 s, 1–9 = jump to 10–90 %, ⌘← ⌘→ = previous/next track.
+  Previews can start at 25/33/50 % (menu at the right of the player).
+- **Sets**: "Nouveau set", then drag tracks onto it (or right-click › Ajouter à un set). Inside a
+  set, drag rows to reorder and ⌫ to remove. Sets are written into the Rekordbox folder
+  **TagSync**; other Rekordbox playlists are read-only (right-click › Copier dans Mes sets).
+- **Rating and tags**: click the stars in the list, or use the panel on the right.
+- **Menu bar**: the icon shows whether everything is written to Rekordbox; closing the window
+  keeps TagSync there.
+
+Writes follow the same rule as the iPhone: they are queued and written when Rekordbox is
+closed, with a backup first. The iPhone sees sets and edits made on the Mac at its next sync.
+
+Build: open `TagSync.xcodeproj`, pick the **TagSyncMac** scheme and run, or
+
+```bash
+xcodebuild -project TagSync.xcodeproj -target TagSyncMac -configuration Release build
+```
+
+The first time a track plays, macOS asks to let TagSync access your music: accept.
+
 ## File reference
 
 | File | Description |

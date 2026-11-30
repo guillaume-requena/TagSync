@@ -34,6 +34,16 @@
 		A026 /* LabelListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B026 /* LabelListView.swift */; };
 		A027 /* BridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B027 /* BridgeClient.swift */; };
 		A028 /* SyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B028 /* SyncView.swift */; };
+		M001 /* TagSyncMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = N001 /* TagSyncMacApp.swift */; };
+		M002 /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = N002 /* Bridge.swift */; };
+		M003 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = N003 /* Library.swift */; };
+		M004 /* Player.swift in Sources */ = {isa = PBXBuildFile; fileRef = N004 /* Player.swift */; };
+		M005 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N005 /* ContentView.swift */; };
+		M006 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N006 /* SidebarView.swift */; };
+		M007 /* TrackTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N007 /* TrackTableView.swift */; };
+		M008 /* FilterBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = N008 /* FilterBar.swift */; };
+		M009 /* PlayerBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = N009 /* PlayerBar.swift */; };
+		M010 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N010 /* InspectorView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -66,6 +76,17 @@
 		B027 /* BridgeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeClient.swift; sourceTree = "<group>"; };
 		B028 /* SyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncView.swift; sourceTree = "<group>"; };
 		PROD /* TagSync.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSync.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		N001 /* TagSyncMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSyncMacApp.swift; sourceTree = "<group>"; };
+		N002 /* Bridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
+		N003 /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+		N004 /* Player.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Player.swift; sourceTree = "<group>"; };
+		N005 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		N006 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		N007 /* TrackTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackTableView.swift; sourceTree = "<group>"; };
+		N008 /* FilterBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBar.swift; sourceTree = "<group>"; };
+		N009 /* PlayerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBar.swift; sourceTree = "<group>"; };
+		N010 /* InspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InspectorView.swift; sourceTree = "<group>"; };
+		PROD_MAC /* TagSyncMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSyncMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -74,6 +95,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				A012 /* MediaPlayer.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FW02 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -121,6 +149,7 @@
 			isa = PBXGroup;
 			children = (
 				PROD /* TagSync.app */,
+				PROD_MAC /* TagSyncMac.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -146,10 +175,28 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		GRP_MAC /* TagSyncMac */ = {
+			isa = PBXGroup;
+			children = (
+				N001 /* TagSyncMacApp.swift */,
+				N002 /* Bridge.swift */,
+				N003 /* Library.swift */,
+				N004 /* Player.swift */,
+				N005 /* ContentView.swift */,
+				N006 /* SidebarView.swift */,
+				N007 /* TrackTableView.swift */,
+				N008 /* FilterBar.swift */,
+				N009 /* PlayerBar.swift */,
+				N010 /* InspectorView.swift */,
+			);
+			path = TagSyncMac;
+			sourceTree = "<group>";
+		};
 		ROOT = {
 			isa = PBXGroup;
 			children = (
 				GRP_APP /* TagSync */,
+				GRP_MAC /* TagSyncMac */,
 				GRP_FW /* Frameworks */,
 				GRP_OUT /* Products */,
 			);
@@ -175,6 +222,22 @@
 			productReference = PROD /* TagSync.app */;
 			productType = "com.apple.product-type.application";
 		};
+		TGT2 /* TagSyncMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CFGLIST_MAC /* Build configuration list for PBXNativeTarget "TagSyncMac" */;
+			buildPhases = (
+				SRC2 /* Sources */,
+				FW02 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TagSyncMac;
+			productName = TagSyncMac;
+			productReference = PROD_MAC /* TagSyncMac.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -187,6 +250,9 @@
 				TargetAttributes = {
 					TGT1 = {
 						CreatedOnToolsVersion = 15.0;
+					};
+					TGT2 = {
+						CreatedOnToolsVersion = 26.4;
 					};
 				};
 			};
@@ -204,6 +270,7 @@
 			projectRoot = "";
 			targets = (
 				TGT1 /* TagSync */,
+				TGT2 /* TagSyncMac */,
 			);
 		};
 /* End PBXProject section */
@@ -249,6 +316,23 @@
 				A025 /* ChangesView.swift in Sources */,
 				A027 /* BridgeClient.swift in Sources */,
 				A028 /* SyncView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		SRC2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				M001 /* TagSyncMacApp.swift in Sources */,
+				M002 /* Bridge.swift in Sources */,
+				M003 /* Library.swift in Sources */,
+				M004 /* Player.swift in Sources */,
+				M005 /* ContentView.swift in Sources */,
+				M006 /* SidebarView.swift in Sources */,
+				M007 /* TrackTableView.swift in Sources */,
+				M008 /* FilterBar.swift in Sources */,
+				M009 /* PlayerBar.swift in Sources */,
+				M010 /* InspectorView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -423,6 +507,62 @@
 			};
 			name = Release;
 		};
+		CFG_DEBUG_MAC /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.guillaume.tagsync.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		CFG_RELEASE_MAC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.guillaume.tagsync.mac;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -440,6 +580,15 @@
 			buildConfigurations = (
 				CFG_DEBUG_TGT /* Debug */,
 				CFG_RELEASE_TGT /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CFGLIST_MAC /* Build configuration list for PBXNativeTarget "TagSyncMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CFG_DEBUG_MAC /* Debug */,
+				CFG_RELEASE_MAC /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

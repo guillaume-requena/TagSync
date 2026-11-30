@@ -1,0 +1,141 @@
+import SwiftUI
+
+@main
+struct TagSyncMacApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    private var library = Library.shared
+
+    var body: some Scene {
+        Window("TagSync", id: "main") {
+            ContentView()
+                .task { await library.refresh() }
+        }
+        .commands {
+            CommandMenu("Lecture") {
+                Button("Lecture / Pause") { Player.shared.togglePlay() }
+                    .keyboardShortcut("p", modifiers: .command)
+                Button("Morceau suivant") { Player.shared.next() }
+                    .keyboardShortcut(.rightArrow, modifiers: .command)
+                Button("Morceau précédent") { Player.shared.previous() }
+                    .keyboardShortcut(.leftArrow, modifiers: .command)
+                Divider()
+                Button("Avancer de 30 s") { Player.shared.skip(30) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Button("Reculer de 30 s") { Player.shared.skip(-30) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            }
+            CommandGroup(after: .newItem) {
+                Button("Recharger la bibliothèque") { Task { await library.refresh() } }
+                    .keyboardShortcut("r", modifiers: .command)
+            }
+        }
+
+        MenuBarExtra {
+            MenuBarPanel()
+        } label: {
+            Image(systemName: menuBarIcon)
+        }
+        .menuBarExtraStyle(.window)
+    }
+
+    private var menuBarIcon: String {
+        guard let s = library.status else { return "arrow.triangle.2.circlepath" }
+        return s.pendingChanges > 0 ? "clock.arrow.circlepath" : "arrow.triangle.2.circlepath"
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Keep an eye on the bridge while the app runs (menu bar icon + toolbar).
+        Task { @MainActor in
+            while true {
+                await Library.shared.refreshStatus()
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
+    /// Closing the window keeps TagSync in the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+struct MenuBarPanel: View {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SyncStatusPanel()
+            Divider()
+            HStack {
+                Button("Ouvrir TagSync") {
+                    openWindow(id: "main")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                Spacer()
+                Button("Quitter") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+    }
+}
+
+/// Bridge / Rekordbox state, shared by the menu bar panel and the toolbar popover.
+struct SyncStatusPanel: View {
+    var library = Library.shared
+    @State private var writing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("TagSync").font(.headline)
+            if let s = library.status {
+                row(s.rekordboxRunning ? "Rekordbox ouvert" : "Rekordbox fermé",
+                    s.rekordboxRunning ? "lock.fill" : "lock.open.fill",
+                    s.rekordboxRunning ? .orange : .green)
+                if s.pendingChanges == 0 {
+                    row("Tout est écrit dans Rekordbox", "checkmark.circle.fill", .green)
+                } else {
+                    row("\(s.pendingChanges) modif\(s.pendingChanges > 1 ? "s" : "") en attente",
+                        "clock.arrow.circlepath", .orange)
+                    Text(s.rekordboxRunning
+                         ? "Elles seront écrites dès que tu quitteras Rekordbox (sauvegarde faite avant)."
+                         : "Écriture automatique dans quelques secondes.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !s.rekordboxRunning {
+                        Button(writing ? "Écriture…" : "Écrire maintenant") {
+                            writing = true
+                            Task { await library.writeNow(); writing = false }
+                        }
+                        .disabled(writing)
+                    }
+                }
+                if let last = s.lastApply {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Dernière écriture : \(last.appliedAt.replacingOccurrences(of: "T", with: " "))")
+                        Text(last.summary).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                row("iPhone : synchro possible sur le Wi-Fi", "iphone", .secondary)
+            } else {
+                row("Pont injoignable", "exclamationmark.triangle.fill", .red)
+                Text("Lance ./install_bridge.sh dans le dossier du projet pour l'installer.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let err = library.errorMessage, library.loadedOnce {
+                Text(err).font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func row(_ text: String, _ icon: String, _ color: Color) -> some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(color)
+        }
+    }
+}

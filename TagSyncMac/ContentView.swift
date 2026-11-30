@@ -1,0 +1,93 @@
+import SwiftUI
+
+struct ContentView: View {
+    @Bindable var library = Library.shared
+    @State private var selection: Set<Track.ID> = []
+    @AppStorage("showInspector") private var showInspector = true
+
+    var body: some View {
+        NavigationSplitView {
+            SidebarView()
+                .navigationSplitViewColumnWidth(min: 190, ideal: 230)
+        } detail: {
+            VStack(spacing: 0) {
+                FilterBar()
+                Divider()
+                if let error = library.errorMessage, !library.loadedOnce {
+                    ContentUnavailableView {
+                        Label("Pont TagSync injoignable", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Réessayer") { Task { await library.refresh() } }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if !library.loadedOnce {
+                    ProgressView("Lecture de la bibliothèque Rekordbox…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    TrackTableView(selection: $selection)
+                }
+            }
+            .navigationTitle(library.sourceTitle)
+            .navigationSubtitle(subtitle)
+            .searchable(text: $library.search, placement: .toolbar, prompt: "Titre, artiste, label, tag…")
+            .inspector(isPresented: $showInspector) {
+                InspectorView(selection: selection)
+                    .inspectorColumnWidth(min: 220, ideal: 260)
+            }
+            .toolbar {
+                ToolbarItemGroup {
+                    SyncStatusButton()
+                    Button { Task { await library.refresh() } } label: {
+                        Label("Recharger", systemImage: "arrow.clockwise")
+                    }
+                    .help("Relire la bibliothèque Rekordbox")
+                    Button { showInspector.toggle() } label: {
+                        Label("Infos", systemImage: "sidebar.trailing")
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { PlayerBar() }
+        .onChange(of: library.source) { _, _ in selection = [] }
+        .frame(minWidth: 900, minHeight: 500)
+    }
+
+    private var subtitle: String {
+        guard let p = library.currentPlaylist else { return "" }
+        if library.isEditable(p) { return p.pending ? "Set · en attente d'écriture dans Rekordbox" : "Set" }
+        return "Playlist Rekordbox · lecture seule"
+    }
+}
+
+/// Toolbar indicator: is everything written to Rekordbox yet?
+struct SyncStatusButton: View {
+    var library = Library.shared
+    @State private var showPopover = false
+
+    var body: some View {
+        Button { showPopover.toggle() } label: {
+            Label(title, systemImage: icon)
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(color)
+        }
+        .popover(isPresented: $showPopover, arrowEdge: .bottom) {
+            SyncStatusPanel().padding().frame(width: 300)
+        }
+    }
+
+    private var pending: Int { library.status?.pendingChanges ?? 0 }
+    private var title: String {
+        guard library.status != nil else { return "Pont arrêté" }
+        return pending == 0 ? "À jour" : "\(pending) en attente"
+    }
+    private var icon: String {
+        guard library.status != nil else { return "bolt.horizontal.circle" }
+        return pending == 0 ? "checkmark.circle" : "clock.arrow.circlepath"
+    }
+    private var color: Color {
+        guard library.status != nil else { return .secondary }
+        return pending == 0 ? .green : .orange
+    }
+}

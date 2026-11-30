@@ -1,0 +1,229 @@
+import Foundation
+
+// MARK: – Wire format (matches GET /tracks and GET /status in tagsync_bridge.py)
+
+struct Track: Decodable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artist: String
+    let album: String
+    let bpm: Double
+    let key: String
+    let duration: Int
+    let path: String
+    let playable: Bool
+    let addedAt: String
+    var energy: [String]
+    var style: [String]
+    var components: [String]
+    var situation: [String]
+    var rating: Int
+    var genre: String
+    var label: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, album, bpm, key, duration, path, playable, addedAt
+        case energy, style, components, situation, rating, genre, label
+    }
+
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id         = try c.decode(String.self, forKey: .id)
+        title      = try c.decode(String.self, forKey: .title)
+        artist     = try c.decodeIfPresent(String.self, forKey: .artist) ?? ""
+        album      = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        bpm        = try c.decodeIfPresent(Double.self, forKey: .bpm) ?? 0
+        key        = Self.camelot(try c.decodeIfPresent(String.self, forKey: .key) ?? "")
+        duration   = try c.decodeIfPresent(Int.self, forKey: .duration) ?? 0
+        path       = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        playable   = try c.decodeIfPresent(Bool.self, forKey: .playable) ?? false
+        addedAt    = try c.decodeIfPresent(String.self, forKey: .addedAt) ?? ""
+        energy     = try c.decodeIfPresent([String].self, forKey: .energy) ?? []
+        style      = try c.decodeIfPresent([String].self, forKey: .style) ?? []
+        components = try c.decodeIfPresent([String].self, forKey: .components) ?? []
+        situation  = try c.decodeIfPresent([String].self, forKey: .situation) ?? []
+        rating     = try c.decodeIfPresent(Int.self, forKey: .rating) ?? 0
+        genre      = try c.decodeIfPresent(String.self, forKey: .genre) ?? ""
+        label      = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+    }
+
+    /// Some keys come in Open Key notation (Traktor: "10m" / "3d"); show everything as Camelot.
+    static func camelot(_ key: String) -> String {
+        let k = key.trimmingCharacters(in: .whitespaces)
+        guard let last = k.last, last == "m" || last == "d", let n = Int(k.dropLast()), (1...12).contains(n)
+        else { return k }
+        return "\((n + 6) % 12 + 1)\(last == "m" ? "A" : "B")"
+    }
+
+    func tags(_ category: TagCategory) -> [String] {
+        switch category {
+        case .energy: energy
+        case .style: style
+        case .components: components
+        case .situation: situation
+        }
+    }
+
+    mutating func setTags(_ tags: [String], for category: TagCategory) {
+        switch category {
+        case .energy: energy = tags
+        case .style: style = tags
+        case .components: components = tags
+        case .situation: situation = tags
+        }
+    }
+
+    var allTags: [String] { energy + style + components + situation }
+    var tagsText: String { allTags.joined(separator: ", ") }
+    var fileURL: URL? { playable ? URL(fileURLWithPath: path) : nil }
+    var bpmText: String { bpm > 0 ? String(format: bpm.rounded() == bpm ? "%.0f" : "%.1f", bpm) : "" }
+    var durationText: String { Self.format(seconds: Double(duration)) }
+    var addedDate: String { String(addedAt.prefix(10)) }
+
+    static func format(seconds: Double) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0:00" }
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+enum TagCategory: String, CaseIterable, Identifiable {
+    case energy, style, components, situation
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .energy: "Énergie"
+        case .style: "Style"
+        case .components: "Éléments"
+        case .situation: "Situation"
+        }
+    }
+}
+
+struct Playlist: Decodable, Identifiable, Hashable {
+    let rekordboxId: String?
+    let name: String
+    let folderPath: String
+    var trackIds: [String]
+    var pending: Bool
+
+    var id: String { "\(folderPath)/\(name)" }
+
+    enum CodingKeys: String, CodingKey { case id, name, folderPath, trackIds, pending }
+
+    init(name: String, folderPath: String, trackIds: [String], pending: Bool) {
+        rekordboxId = nil
+        self.name = name; self.folderPath = folderPath; self.trackIds = trackIds; self.pending = pending
+    }
+
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        rekordboxId = try c.decodeIfPresent(String.self, forKey: .id)
+        name        = try c.decode(String.self, forKey: .name)
+        folderPath  = try c.decodeIfPresent(String.self, forKey: .folderPath) ?? ""
+        trackIds    = try c.decodeIfPresent([String].self, forKey: .trackIds) ?? []
+        pending     = try c.decodeIfPresent(Bool.self, forKey: .pending) ?? false
+    }
+}
+
+struct TrackFeed: Decodable {
+    let tracks: [Track]
+    let playlists: [Playlist]
+    let myTags: [String: [String]]
+    let tagsyncFolder: String
+    let pendingChanges: Int
+}
+
+struct BridgeStatus: Decodable, Equatable {
+    struct LastApply: Decodable, Equatable { let appliedAt: String; let summary: String }
+    let host: String
+    let rekordboxRunning: Bool
+    let pendingChanges: Int
+    let lastApply: LastApply?
+}
+
+enum BridgeError: LocalizedError {
+    case notInstalled, http(Int, String)
+
+    var errorDescription: String? {
+        switch self {
+        case .notInstalled:
+            return "Le pont TagSync n'est pas installé sur ce Mac. Lance ./install_bridge.sh dans le dossier du projet."
+        case .http(let code, let msg):
+            return "Le pont a répondu \(code) : \(msg)"
+        }
+    }
+}
+
+// MARK: – Client (the bridge runs on this Mac, started on demand by launchd)
+
+enum BridgeAPI {
+    static let base = URL(string: "http://127.0.0.1:8765")!
+
+    static var tokenURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/TagSync/data/bridge_token.txt")
+    }
+
+    private static func token() throws -> String {
+        guard let t = try? String(contentsOf: tokenURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty
+        else { throw BridgeError.notInstalled }
+        return t
+    }
+
+    private static func send(_ path: String, method: String = "GET", body: Encodable? = nil,
+                             auth: Bool = true, timeout: TimeInterval = 60) async throws -> Data {
+        var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: timeout)
+        req.httpMethod = method
+        if auth { req.setValue(try token(), forHTTPHeaderField: "X-TagSync-Token") }
+        if let body {
+            req.httpBody = try JSONEncoder().encode(body)
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw BridgeError.http(code, msg ?? HTTPURLResponse.localizedString(forStatusCode: code))
+        }
+        return data
+    }
+
+    static func status() async throws -> BridgeStatus {
+        try JSONDecoder().decode(BridgeStatus.self, from: try await send("/status", auth: false, timeout: 5))
+    }
+
+    static func tracks() async throws -> TrackFeed {
+        try JSONDecoder().decode(TrackFeed.self, from: try await send("/tracks"))
+    }
+
+    struct TagRef: Encodable { let category: String; let name: String }
+    struct Change: Encodable {
+        let title: String
+        let artist: String
+        var addTags: [TagRef] = []
+        var removeTags: [TagRef] = []
+        var rating: Int? = nil
+    }
+
+    static func send(changes: [Change]) async throws {
+        _ = try await send("/changes", method: "POST", body: ["changes": changes])
+    }
+
+    struct PlaylistOp: Encodable {
+        let name: String
+        var trackIds: [String]? = nil
+        var delete: Bool? = nil
+    }
+
+    static func send(playlists: [PlaylistOp]) async throws {
+        _ = try await send("/playlists", method: "POST", body: ["playlists": playlists])
+    }
+
+    /// Write the queue to Rekordbox now (fails with 409 while Rekordbox is open).
+    static func apply() async throws {
+        _ = try await send("/apply", method: "POST")
+    }
+}
