@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 4096                      # supersampled canvas, downscaled to 1024 at the end
+GLYPH_SCALE = 1.25            # size of the hexagon symbol relative to the tile
 OUT = Path(__file__).resolve().parent
 
 
@@ -123,7 +124,7 @@ def compose(full_bleed: bool) -> Image.Image:
     layer.paste(bg, (int(box[0]), int(box[1])))
     canvas.paste(layer, (0, 0), mask)
 
-    gl = glyph(min(w, h))
+    gl = glyph(int(min(w, h) * GLYPH_SCALE))
     gx, gy = int(box[0] + (w - gl.width) / 2), int(box[1] + (h - gl.height) / 2)
     glow = gl.filter(ImageFilter.GaussianBlur(S / 90)).point(lambda v: int(v * 0.35))
     canvas.paste((30, 20, 60, 255), (gx, gy + int(S * 0.008)), glow)        # soft drop shadow
