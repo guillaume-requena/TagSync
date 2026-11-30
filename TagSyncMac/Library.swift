@@ -274,4 +274,42 @@ enum Camelot {
         let up = n % 12 + 1, down = (n + 10) % 12 + 1
         return ["\(n)\(letter)", "\(up)\(letter)", "\(down)\(letter)", "\(n)\(other)"]
     }
+
+    /// Same rules and colours as the iPhone app: green = same key, yellow = ±1 on the
+    /// wheel or relative major/minor.
+    enum Match { case perfect, compatible, none }
+
+    static func match(_ key: String, playing: String) -> Match {
+        let k = key.uppercased(), p = playing.uppercased()
+        guard !k.isEmpty, !p.isEmpty else { return .none }
+        if k == p { return .perfect }
+        return compatible(with: p).contains(k) ? .compatible : .none
+    }
+}
+
+import SwiftUI
+
+struct KeyBadge: View {
+    let key: String
+    let match: Camelot.Match
+    var isPlaying = false
+
+    var body: some View {
+        if match == .none {
+            Text(key).monospacedDigit()
+                .foregroundStyle(isPlaying ? Color.accentColor : .primary)
+        } else {
+            Text(key)
+                .font(.caption.monospacedDigit().bold())
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(background, in: RoundedRectangle(cornerRadius: 4))
+                .foregroundStyle(isPlaying ? .white : .black)
+        }
+    }
+
+    private var background: Color {
+        if isPlaying { return .accentColor }
+        return match == .perfect ? .green : Color(red: 1, green: 0.75, blue: 0)
+    }
 }

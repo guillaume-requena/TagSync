@@ -39,11 +39,11 @@ struct TrackTableView: View {
             TableColumn("BPM", value: \.bpm) { t in Text(t.bpmText).monospacedDigit() }
                 .width(min: 36, ideal: 44)
             TableColumn("Clé", value: \.key) { t in
-                Text(t.key).monospacedDigit()
-                    .foregroundStyle(library.compatibleKey.map { Camelot.compatible(with: $0).contains(t.key.uppercased()) } == true
-                                     ? Color.green : .primary)
+                KeyBadge(key: t.key,
+                         match: player.current.map { Camelot.match(t.key, playing: $0.key) } ?? .none,
+                         isPlaying: player.current?.id == t.id)
             }
-            .width(min: 30, ideal: 38)
+            .width(min: 34, ideal: 40)
             TableColumn("Genre", value: \.genre).width(min: 60, ideal: 110)
             TableColumn("Label", value: \.label).width(min: 60, ideal: 110)
             TableColumn("Note", value: \.rating) { t in
