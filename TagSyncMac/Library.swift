@@ -90,17 +90,6 @@ final class Library {
 
     var setPlaylists: [Playlist] { playlists.filter(isEditable) }
 
-    /// Rekordbox playlists grouped by folder, in Rekordbox order.
-    var rekordboxFolders: [(folder: String, playlists: [Playlist])] {
-        var order: [String] = []
-        var groups: [String: [Playlist]] = [:]
-        for p in playlists where !isEditable(p) {
-            if groups[p.folderPath] == nil { order.append(p.folderPath) }
-            groups[p.folderPath, default: []].append(p)
-        }
-        return order.map { ($0, groups[$0]!) }
-    }
-
     var sourceTitle: String {
         currentPlaylist?.name ?? "Bibliothèque"
     }

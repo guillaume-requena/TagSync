@@ -1,11 +1,56 @@
 import SwiftUI
 
+/// A Rekordbox playlist folder ("Selecta/Brunch" → Selecta › Brunch).
+struct PlaylistFolder: Identifiable {
+    let id: String          // full path
+    let name: String
+    var folders: [PlaylistFolder] = []
+    var playlists: [Playlist] = []
+
+    func contains(_ playlistIds: Set<String>) -> Bool {
+        playlists.contains { playlistIds.contains($0.id) } || folders.contains { $0.contains(playlistIds) }
+    }
+
+    /// Build the tree from each playlist's folderPath, keeping Rekordbox order.
+    static func tree(_ playlists: [Playlist]) -> PlaylistFolder {
+        var root = PlaylistFolder(id: "", name: "")
+        for p in playlists {
+            let parts = p.folderPath.split(separator: "/").map(String.init)
+            root.insert(p, at: parts[...], prefix: "")
+        }
+        return root
+    }
+
+    private mutating func insert(_ p: Playlist, at parts: ArraySlice<String>, prefix: String) {
+        guard let head = parts.first else { playlists.append(p); return }
+        let path = prefix.isEmpty ? head : "\(prefix)/\(head)"
+        if let i = folders.firstIndex(where: { $0.id == path }) {
+            folders[i].insert(p, at: parts.dropFirst(), prefix: path)
+        } else {
+            var f = PlaylistFolder(id: path, name: head)
+            f.insert(p, at: parts.dropFirst(), prefix: path)
+            folders.append(f)
+        }
+    }
+}
+
 struct SidebarView: View {
     @Bindable var library = Library.shared
+    var player = Player.shared
     @State private var showNewSet = false
     @State private var newName = ""
+    /// Open folders, remembered between launches ("\n"-separated paths).
+    @AppStorage("expandedFolders") private var expandedStore = ""
+
+    /// Playlists that contain the track playing (shown in blue, like on the iPhone).
+    private var playingIn: Set<String> {
+        guard let id = player.current?.id else { return [] }
+        return Set(library.playlists.filter { $0.trackIds.contains(id) }.map(\.id))
+    }
 
     var body: some View {
+        let playingIn = self.playingIn
+        let tree = PlaylistFolder.tree(library.playlists.filter { !library.isEditable($0) })
         List(selection: Binding(get: { library.source }, set: { library.source = $0 ?? .library })) {
             Section {
                 Label("Bibliothèque", systemImage: "music.note.list")
@@ -15,7 +60,7 @@ struct SidebarView: View {
 
             Section {
                 ForEach(library.setPlaylists) { p in
-                    row(p, icon: "music.note.list", editable: true)
+                    PlaylistRow(playlist: p, editable: true, isPlaying: playingIn.contains(p.id))
                 }
                 Button {
                     newName = "Nouveau set"
@@ -32,12 +77,8 @@ struct SidebarView: View {
                     .font(.caption2).foregroundStyle(.tertiary)
             }
 
-            ForEach(library.rekordboxFolders, id: \.folder) { group in
-                Section(group.folder.isEmpty ? "Rekordbox" : "Rekordbox › \(group.folder)") {
-                    ForEach(group.playlists) { p in
-                        row(p, icon: "list.bullet", editable: false)
-                    }
-                }
+            Section("Rekordbox") {
+                folderContents(tree, playingIn: playingIn)
             }
         }
         .listStyle(.sidebar)
@@ -49,9 +90,56 @@ struct SidebarView: View {
         }
     }
 
-    private func row(_ p: Playlist, icon: String, editable: Bool) -> some View {
+    private func folderContents(_ folder: PlaylistFolder, playingIn: Set<String>) -> AnyView {
+        AnyView(Group {
+            ForEach(folder.folders) { sub in
+                DisclosureGroup(isExpanded: expanded(sub.id)) {
+                    folderContents(sub, playingIn: playingIn)
+                } label: {
+                    let hot = sub.contains(playingIn)
+                    Label {
+                        Text(sub.name)
+                    } icon: {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(hot ? Color.accentColor : .secondary)
+                    }
+                    .fontWeight(hot ? .semibold : .regular)
+                }
+            }
+            ForEach(folder.playlists) { p in
+                PlaylistRow(playlist: p, editable: false, isPlaying: playingIn.contains(p.id))
+            }
+        })
+    }
+
+    private func expanded(_ path: String) -> Binding<Bool> {
+        Binding(
+            get: { expandedStore.split(separator: "\n").contains { $0 == path } },
+            set: { open in
+                var set = Set(expandedStore.split(separator: "\n").map(String.init))
+                if open { set.insert(path) } else { set.remove(path) }
+                expandedStore = set.sorted().joined(separator: "\n")
+            })
+    }
+}
+
+struct PlaylistRow: View {
+    let playlist: Playlist
+    let editable: Bool
+    let isPlaying: Bool
+    var library = Library.shared
+
+    var body: some View {
+        let p = playlist
         HStack {
-            Label(p.name, systemImage: icon)
+            Label {
+                Text(p.name)
+            } icon: {
+                Image(systemName: editable ? "music.note.list" : "list.bullet")
+                    .foregroundStyle(isPlaying ? Color.accentColor : .secondary)
+            }
+            .fontWeight(isPlaying ? .semibold : .regular)
+            .foregroundStyle(isPlaying ? Color.accentColor : .primary)
             Spacer()
             if p.pending {
                 Image(systemName: "clock.arrow.circlepath")
@@ -60,6 +148,7 @@ struct SidebarView: View {
             }
             Text("\(p.trackIds.count)").foregroundStyle(.secondary).monospacedDigit()
         }
+        .help(isPlaying ? "Contient le morceau en lecture" : "")
         .tag(Source.playlist(p.id))
         .dropDestination(for: String.self) { items, _ in
             let ids = items.flatMap { $0.split(separator: "\n").map(String.init) }
