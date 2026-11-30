@@ -17,6 +17,11 @@ struct PlayerBar: View {
             .buttonStyle(.borderless)
             .disabled(player.current == nil)
 
+            if let t = player.current {
+                ArtworkView(track: t, iconSize: 14, corner: 4)
+                    .frame(width: 36, height: 36)
+            }
+
             VStack(alignment: .leading, spacing: 1) {
                 Text(player.current?.title ?? "Rien en lecture").font(.callout.weight(.medium)).lineLimit(1)
                 if let error = player.errorMessage {

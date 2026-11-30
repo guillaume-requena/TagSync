@@ -29,19 +29,21 @@ enum Artwork {
 
 struct ArtworkView: View {
     let track: Track
+    var iconSize: CGFloat = 40
+    var corner: CGFloat = 8
     @State private var image: NSImage?
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.12))
+            RoundedRectangle(cornerRadius: corner).fill(Color.secondary.opacity(0.12))
             if let image {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
-                Image(systemName: "music.note").font(.system(size: 40)).foregroundStyle(.tertiary)
+                Image(systemName: "music.note").font(.system(size: iconSize)).foregroundStyle(.tertiary)
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: corner))
         .task(id: track.id) {
             image = nil
             image = await Artwork.image(for: track)
