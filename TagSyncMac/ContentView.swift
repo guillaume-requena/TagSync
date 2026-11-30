@@ -4,6 +4,7 @@ struct ContentView: View {
     @Bindable var library = Library.shared
     @State private var selection: Set<Track.ID> = []
     @AppStorage("showInspector") private var showInspector = true
+    @AppStorage("displayMode") private var mode: DisplayMode = .list
 
     var body: some View {
         NavigationSplitView {
@@ -25,8 +26,10 @@ struct ContentView: View {
                 } else if !library.loadedOnce {
                     ProgressView("Lecture de la bibliothèque Rekordbox…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
+                } else if mode == .list {
                     TrackTableView(selection: $selection)
+                } else {
+                    GraphView(mode: mode)
                 }
             }
             .navigationTitle(library.sourceTitle)
@@ -37,6 +40,15 @@ struct ContentView: View {
                     .inspectorColumnWidth(min: 220, ideal: 260)
             }
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("Affichage", selection: $mode) {
+                        ForEach(DisplayMode.allCases) { m in
+                            Label(m.title, systemImage: m.icon).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .help("Liste, graphe BPM × clé, ou carte des tags")
+                }
                 ToolbarItemGroup {
                     SyncStatusButton()
                     Button { Task { await library.refresh() } } label: {
