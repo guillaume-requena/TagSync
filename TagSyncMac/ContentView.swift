@@ -7,6 +7,8 @@ struct ContentView: View {
     @AppStorage("displayMode") private var mode: DisplayMode = .list
 
     var body: some View {
+        // The player sits under the split view, not over it, so nothing (graph dots) hides behind it.
+        VStack(spacing: 0) {
         NavigationSplitView {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230)
@@ -36,8 +38,8 @@ struct ContentView: View {
             // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
             if showInspector {
                 Divider()
-                InspectorView(selection: selection)
-                    .frame(width: 270)
+                RightPanel(selection: selection)
+                    .frame(width: 320)
                     .transition(.move(edge: .trailing))
             }
             }
@@ -70,7 +72,13 @@ struct ContentView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { PlayerBar() }
+        PlayerBar()
+        }
+        .task {
+            // Don't start with the cursor blinking in the BPM "min" field (first text field of the window).
+            try? await Task.sleep(for: .milliseconds(200))
+            NSApp.keyWindow?.makeFirstResponder(nil)
+        }
         .onChange(of: library.source) { _, _ in selection = [] }
         .frame(minWidth: 900, minHeight: 500)
     }
