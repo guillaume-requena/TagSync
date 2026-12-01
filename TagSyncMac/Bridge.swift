@@ -209,6 +209,12 @@ enum BridgeAPI {
         return try JSONDecoder().decode(Reply.self, from: data).sections
     }
 
+    /// Adds a cover to the track's MP3 (only if it has none).
+    static func writeArtwork(id: String, image: Data) async throws {
+        struct Body: Encodable { let id: String; let image: String }
+        _ = try await send("/artwork", method: "POST", body: Body(id: id, image: image.base64EncodedString()))
+    }
+
     struct TagRef: Encodable { let category: String; let name: String }
     struct Change: Encodable {
         let title: String

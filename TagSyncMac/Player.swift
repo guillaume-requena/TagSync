@@ -51,6 +51,7 @@ final class Player {
             return
         }
         errorMessage = nil
+        Task { @MainActor in await Covers.shared.lookup(track) }   // no cover in the file? look online
         let item = AVPlayerItem(url: url)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,

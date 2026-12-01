@@ -441,12 +441,16 @@ struct GraphView: View {
                         ArtworkView(track: t).frame(width: 40, height: 40)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(p.title).font(.callout.weight(.semibold))
-                        Text(p.subtitle).font(.caption).foregroundStyle(.secondary)
+                        if p.isPlaying {
+                            Label("En lecture", systemImage: "speaker.wave.2.fill")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
+                        }
+                        Text(p.title).font(.callout.weight(.semibold)).lineLimit(2)
+                        Text(p.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
+                    .frame(width: 240, alignment: .leading)
                 }
                 .padding(8)
-                .frame(maxWidth: 360, alignment: .leading)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                 .shadow(radius: 4)
                 .fixedSize()
@@ -505,13 +509,19 @@ struct PointsChart: View, Equatable {
                     .opacity(0.8)
             }
             if let p = points.first(where: \.isPlaying) {
+                // Playing track: a big ringed dot with a soft halo, no text (hover it for details).
                 PointMark(x: .value("x", p.x), y: .value("y", p.y))
                     .symbol(.circle)
-                    .symbolSize(p.size + 160)
+                    .symbolSize(900)
+                    .foregroundStyle(Color.accentColor.opacity(0.22))
+                PointMark(x: .value("x", p.x), y: .value("y", p.y))
+                    .symbol(.circle)
+                    .symbolSize(300)
+                    .foregroundStyle(Color.white)
+                PointMark(x: .value("x", p.x), y: .value("y", p.y))
+                    .symbol(.circle)
+                    .symbolSize(190)
                     .foregroundStyle(Color.accentColor)
-                    .annotation(position: .top) {
-                        Text(p.title).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
-                    }
             }
         }
         .chartForegroundStyleScale(domain: domain, range: range)

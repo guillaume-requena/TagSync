@@ -184,6 +184,51 @@ class Bridge:
             return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
                     "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
+    def write_artwork(self, track_id: str, image: bytes) -> dict:
+        """Add a cover to an MP3 that has none (ID3 APIC). Nothing else in the file changes:
+        other tags stay, the audio is not re-encoded. Logged so it can be undone."""
+        with self.lock:
+            self.library()
+            track = next((t for t in self._library_cache["tracks"] if str(t["id"]) == str(track_id)), None)
+        if track is None:
+            raise BadRequest(f"unknown track {track_id}")
+        path = Path(track["path"])
+        if path.suffix.lower() != ".mp3" or not path.exists():
+            raise BadRequest("only MP3 files present on this Mac can get a cover")
+        if image[:3] == b"\xff\xd8\xff":
+            mime = "image/jpeg"
+        elif image[:8] == b"\x89PNG\r\n\x1a\n":
+            mime = "image/png"
+        else:
+            raise BadRequest("image must be JPEG or PNG")
+        if len(image) > 4_000_000:
+            raise BadRequest("image too large")
+
+        from mutagen.id3 import APIC
+        from mutagen.mp3 import MP3
+        with self.lock:
+            audio = MP3(str(path))
+            length = audio.info.length
+            if audio.tags is None:
+                audio.add_tags()
+            if audio.tags.getall("APIC"):
+                raise BadRequest("this file already has a cover")
+            version = audio.tags.version[1] if audio.tags.version[1] in (3, 4) else 3
+            audio.tags.add(APIC(encoding=3 if version == 4 else 1, mime=mime, type=3,
+                                desc="Cover", data=image))
+            audio.save(v2_version=version)
+
+            check = MP3(str(path))
+            ok = bool(check.tags and check.tags.getall("APIC")) and abs(check.info.length - length) < 0.5
+            log_path = DATA_DIR / "artwork_log.json"
+            log = read_json(log_path, [])
+            log.append({"id": str(track_id), "path": str(path), "at": iso_now(), "mime": mime,
+                        "bytes": len(image), "id3": f"2.{version}", "verified": ok})
+            write_json(log_path, log)
+        if not ok:
+            raise RuntimeError("cover written but the file check failed — see artwork_log.json")
+        return {"written": True, "path": str(path)}
+
     def sections(self, track_id: str) -> dict:
         """Rekordbox's phrase analysis for one track (intro, break, drop…), with times in seconds."""
         with self.lock:
@@ -897,6 +942,14 @@ def make_handler(bridge: Bridge, token: str):
                     queue = bridge.enqueue_playlists(ops)
                     return self.send_json(202, {"queued": len(ops), "pending": len(queue),
                                                 "rekordboxRunning": rekordbox_running()})
+                if path == "/artwork":
+                    import base64
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict) or not body.get("id") or not body.get("image"):
+                        raise BadRequest("body must be {\"id\": ..., \"image\": base64}")
+                    image = base64.b64decode(body["image"], validate=True)
+                    return self.send_json(200, bridge.write_artwork(str(body["id"]), image))
                 if path == "/apply":
                     result = bridge.apply()
                     code = {"rekordbox_running": 409, "error": 500}.get(result["status"], 200)

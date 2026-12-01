@@ -14,6 +14,7 @@ struct InspectorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     ArtworkView(track: t)
+                    CoverOffer(track: t)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t.title).font(.headline).textSelection(.enabled)
                         Text(t.artist).foregroundStyle(.secondary).textSelection(.enabled)
@@ -77,6 +78,53 @@ struct InspectorView: View {
             GridRow {
                 Text(label).foregroundStyle(.secondary)
                 Text(value).textSelection(.enabled)
+            }
+        }
+    }
+}
+
+/// Under the artwork: a cover found online, with buttons to write it into the MP3 or reject it.
+struct CoverOffer: View {
+    let track: Track
+    var covers = Covers.shared
+    @State private var busy = false
+
+    var body: some View {
+        let id = track.id
+        if covers.searching.contains(id) {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text("Recherche de la pochette…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        } else if covers.written.contains(id) {
+            Label("Pochette écrite dans le MP3. Dans Rekordbox : clic droit › Recharger le tag.",
+                  systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(.green)
+        } else if covers.images[id] != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if let f = covers.info[id] {
+                    Text("Pochette trouvée sur \(f.source) · « \(f.artist) – \(f.title) »")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Button {
+                        busy = true
+                        Task { await covers.commit(track); busy = false }
+                    } label: {
+                        Label("Écrire dans le MP3", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(busy || !track.path.lowercased().hasSuffix(".mp3"))
+                    .help("Ajoute cette pochette au fichier. Rien d'autre n'est modifié.")
+                    Button(role: .destructive) { covers.reject(track) } label: {
+                        Label("Pas la bonne", systemImage: "xmark")
+                    }
+                    .disabled(busy)
+                }
+                .controlSize(.small)
+                if let e = covers.error[id] {
+                    Text(e).font(.caption).foregroundStyle(.red)
+                }
             }
         }
     }

@@ -1,0 +1,163 @@
+import AppKit
+import Foundation
+
+/// Covers found online (Deezer, then iTunes) for tracks whose file has none.
+/// Kept on disk next to the bridge data until you write them into the MP3 (or reject them).
+@MainActor
+@Observable
+final class Covers {
+    static let shared = Covers()
+
+    struct Found: Codable {
+        let source: String        // "Deezer" / "iTunes"
+        let artist: String
+        let title: String
+    }
+
+    private(set) var images: [String: NSImage] = [:]
+    private(set) var info: [String: Found] = [:]
+    private(set) var searching: Set<String> = []
+    private(set) var written: Set<String> = []
+    var error: [String: String] = [:]
+
+    private let dir: URL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/TagSync/covers", isDirectory: true)
+    private var rejected: Set<String>
+    private var notFound: Set<String> = []
+
+    private init() {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let list = (try? String(contentsOf: dir.appendingPathComponent("rejected.txt"), encoding: .utf8)) ?? ""
+        rejected = Set(list.split(separator: "\n").map(String.init))
+    }
+
+    private func imageURL(_ id: String) -> URL { dir.appendingPathComponent("\(id).jpg") }
+    private func infoURL(_ id: String) -> URL { dir.appendingPathComponent("\(id).json") }
+
+    /// A cover already found earlier (from the disk cache), if any.
+    func cached(_ track: Track) -> NSImage? {
+        if let img = images[track.id] { return img }
+        guard !written.contains(track.id), let data = try? Data(contentsOf: imageURL(track.id)),
+              let img = NSImage(data: data) else { return nil }
+        images[track.id] = img
+        if let d = try? Data(contentsOf: infoURL(track.id)) { info[track.id] = try? JSONDecoder().decode(Found.self, from: d) }
+        return img
+    }
+
+    /// Looks the track up online if its file has no cover and we haven't already.
+    func lookup(_ track: Track) async {
+        let id = track.id
+        guard track.fileURL != nil, !rejected.contains(id), !notFound.contains(id), !searching.contains(id),
+              cached(track) == nil else { return }
+        if await Artwork.image(for: track) != nil { return }      // the file already has one
+        searching.insert(id)
+        defer { searching.remove(id) }
+        guard let (data, found) = await Self.search(artist: track.artist, title: track.title),
+              let img = NSImage(data: data) else { notFound.insert(id); return }
+        try? data.write(to: imageURL(id))
+        try? JSONEncoder().encode(found).write(to: infoURL(id))
+        images[id] = img
+        info[id] = found
+    }
+
+    /// Writes the found cover into the MP3 (through the bridge).
+    func commit(_ track: Track) async {
+        guard let data = try? Data(contentsOf: imageURL(track.id)) else { return }
+        error[track.id] = nil
+        do {
+            try await BridgeAPI.writeArtwork(id: track.id, image: data)
+            written.insert(track.id)
+            if let img = images[track.id] { Artwork.store(img, for: track.id) }
+            try? FileManager.default.removeItem(at: imageURL(track.id))
+            try? FileManager.default.removeItem(at: infoURL(track.id))
+        } catch {
+            self.error[track.id] = error.localizedDescription
+        }
+    }
+
+    /// Wrong cover: forget it and never look this track up again.
+    func reject(_ track: Track) {
+        images[track.id] = nil
+        info[track.id] = nil
+        rejected.insert(track.id)
+        try? FileManager.default.removeItem(at: imageURL(track.id))
+        try? FileManager.default.removeItem(at: infoURL(track.id))
+        try? rejected.sorted().joined(separator: "\n")
+            .write(to: dir.appendingPathComponent("rejected.txt"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: – Search
+
+    nonisolated static func search(artist: String, title: String) async -> (Data, Found)? {
+        let cleanTitle = clean(title)
+        let query = "\(mainArtist(artist)) \(cleanTitle)"
+        if let hit = await deezer(query, artist: artist, title: title) { return hit }
+        return await itunes(query, artist: artist, title: title)
+    }
+
+    private nonisolated static func deezer(_ q: String, artist: String, title: String) async -> (Data, Found)? {
+        var c = URLComponents(string: "https://api.deezer.com/search")!
+        c.queryItems = [URLQueryItem(name: "q", value: q), URLQueryItem(name: "limit", value: "10")]
+        struct Reply: Decodable { let data: [Item] }
+        struct Item: Decodable {
+            let title: String
+            let artist: Artist
+            let album: Album
+            struct Artist: Decodable { let name: String }
+            struct Album: Decodable { let cover_xl: String?; let cover_big: String? }
+        }
+        guard let (d, _) = try? await URLSession.shared.data(from: c.url!),
+              let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
+        guard let best = reply.data.first(where: { matches($0.artist.name, $0.title, artist: artist, title: title) }),
+              let s = best.album.cover_xl ?? best.album.cover_big, let url = URL(string: s),
+              let (img, _) = try? await URLSession.shared.data(from: url), img.count > 1000 else { return nil }
+        return (img, Found(source: "Deezer", artist: best.artist.name, title: best.title))
+    }
+
+    private nonisolated static func itunes(_ q: String, artist: String, title: String) async -> (Data, Found)? {
+        var c = URLComponents(string: "https://itunes.apple.com/search")!
+        c.queryItems = [URLQueryItem(name: "term", value: q), URLQueryItem(name: "entity", value: "song"),
+                        URLQueryItem(name: "limit", value: "10")]
+        struct Reply: Decodable { let results: [Item] }
+        struct Item: Decodable { let trackName: String?; let artistName: String?; let artworkUrl100: String? }
+        guard let (d, _) = try? await URLSession.shared.data(from: c.url!),
+              let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
+        guard let best = reply.results.first(where: {
+                  matches($0.artistName ?? "", $0.trackName ?? "", artist: artist, title: title) }),
+              let s = best.artworkUrl100?.replacingOccurrences(of: "100x100", with: "600x600"),
+              let url = URL(string: s), let (img, _) = try? await URLSession.shared.data(from: url),
+              img.count > 1000 else { return nil }
+        return (img, Found(source: "iTunes", artist: best.artistName ?? "", title: best.trackName ?? ""))
+    }
+
+    // MARK: – Matching: the found song must really be ours
+
+    nonisolated static func matches(_ candArtist: String, _ candTitle: String, artist: String, title: String) -> Bool {
+        let a1 = words(artist), a2 = words(candArtist)
+        let artistOK = !a1.isEmpty && !a2.isEmpty && Double(a1.intersection(a2).count) / Double(min(a1.count, a2.count)) >= 0.6
+        let t1 = words(clean(title)), t2 = words(clean(candTitle))
+        let titleOK = !t1.isEmpty && !t2.isEmpty && Double(t1.intersection(t2).count) / Double(max(t1.count, t2.count)) >= 0.6
+        return artistOK && titleOK
+    }
+
+    /// "Glass Mistress (Original Mix) [FREE DL]" → "Glass Mistress"; keeps real remix names.
+    nonisolated static func clean(_ title: String) -> String {
+        var t = title
+        for junk in ["original mix", "extended mix", "free dl", "free download", "radio edit", "original"] {
+            t = t.replacingOccurrences(of: "(\(junk))", with: "", options: .caseInsensitive)
+                 .replacingOccurrences(of: "[\(junk)]", with: "", options: .caseInsensitive)
+        }
+        t = t.replacingOccurrences(of: #"\[[^\]]*\]"#, with: "", options: .regularExpression)
+        return t.trimmingCharacters(in: .whitespaces)
+    }
+
+    private nonisolated static func mainArtist(_ a: String) -> String {
+        a.components(separatedBy: CharacterSet(charactersIn: ",&")).first?.trimmingCharacters(in: .whitespaces) ?? a
+    }
+
+    private nonisolated static func words(_ s: String) -> Set<String> {
+        let folded = s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        return Set(folded.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+                   .filter { !["the", "feat", "ft", "and", "mix", "remix"].contains($0) })
+    }
+}

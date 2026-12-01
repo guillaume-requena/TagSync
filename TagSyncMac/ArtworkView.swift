@@ -17,6 +17,13 @@ enum Artwork {
         return image
     }
 
+    /// A cover was just written into the file: show it without re-reading.
+    @MainActor
+    static func store(_ image: NSImage, for id: String) {
+        cache.setObject(image, forKey: id as NSString)
+        missing.remove(id)
+    }
+
     private static func load(_ url: URL) async -> NSImage? {
         let asset = AVURLAsset(url: url)
         guard let items = try? await asset.load(.commonMetadata) else { return nil }
@@ -36,8 +43,8 @@ struct ArtworkView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: corner).fill(Color.secondary.opacity(0.12))
-            if let image {
-                Image(nsImage: image).resizable().scaledToFill()
+            if let shown = image ?? Covers.shared.images[track.id] {
+                Image(nsImage: shown).resizable().scaledToFill()
             } else {
                 Image(systemName: "music.note").font(.system(size: iconSize)).foregroundStyle(.tertiary)
             }
@@ -47,6 +54,7 @@ struct ArtworkView: View {
         .task(id: track.id) {
             image = nil
             image = await Artwork.image(for: track)
+            if image == nil { _ = Covers.shared.cached(track) }
         }
     }
 }

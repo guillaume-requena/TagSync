@@ -38,7 +38,7 @@ struct ContentView: View {
             // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
             if showInspector {
                 Divider()
-                RightPanel(selection: selection)
+                RightPanel(selection: $selection)
                     .frame(width: 320)
                     .transition(.move(edge: .trailing))
             }

@@ -10,7 +10,7 @@ enum PanelTab: String, CaseIterable, Identifiable {
 }
 
 struct RightPanel: View {
-    let selection: Set<Track.ID>
+    @Binding var selection: Set<Track.ID>
     @AppStorage("panelTab") private var tab: PanelTab = .info
 
     var body: some View {
@@ -18,7 +18,7 @@ struct RightPanel: View {
             Group {
                 switch tab {
                 case .info: InspectorView(selection: selection)
-                case .suggestions: SuggestionsView(selection: selection)
+                case .suggestions: SuggestionsView(selection: $selection)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -86,7 +86,7 @@ enum Suggest {
 }
 
 struct SuggestionsView: View {
-    let selection: Set<Track.ID>
+    @Binding var selection: Set<Track.ID>
     var library = Library.shared
     var player = Player.shared
     @State private var pinned: Track?
@@ -118,6 +118,7 @@ struct SuggestionsView: View {
                                               isPlaying: player.current?.id == item.track.id)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
+                                        selection = [item.track.id]     // so Infos shows it too
                                         guard item.track.playable else { return }
                                         player.play(item.track, in: list.map(\.track))
                                     }
