@@ -53,7 +53,11 @@ struct ContentView: View {
                     }
                     .pickerStyle(.segmented)
                     .help("Liste, graphe BPM × clé, ou carte des tags")
+                    .padding(.horizontal, 4).padding(.vertical, 3)
+                    .glassEffect(.regular, in: Capsule())
+                    .windowCentered()
                 }
+                .sharedBackgroundVisibility(.hidden)
                 ToolbarItemGroup {
                     SyncStatusButton()
                     Button { Task { await library.refresh() } } label: {
@@ -106,5 +110,58 @@ struct SyncStatusButton: View {
     private var color: Color {
         guard library.status != nil else { return .secondary }
         return pending == 0 ? .green : .orange
+    }
+}
+
+// MARK: – Centre a toolbar item on the window
+
+extension View {
+    /// Pads the toolbar item on one side so this view sits in the middle of the window
+    /// (macOS only centres it between the title and the buttons on the right).
+    func windowCentered() -> some View { modifier(WindowCentered()) }
+}
+
+private struct WindowCentered: ViewModifier {
+    @State private var pad: CGFloat = 0      // > 0: space on the right, pushing the view left
+    func body(content: Content) -> some View {
+        content
+            .background(CentreProbe { error in
+                // The item stays centred in its slot, so growing it by 2·e on one side moves us by e.
+                let next = min(max(pad - 2 * error, -800), 800)
+                if abs(next - pad) >= 1 { pad = next }
+            })
+            .padding(.trailing, max(pad, 0))
+            .padding(.leading, max(-pad, 0))
+    }
+}
+
+private struct CentreProbe: NSViewRepresentable {
+    let onError: (CGFloat) -> Void
+    func makeNSView(context: Context) -> ProbeView { ProbeView() }
+    func updateNSView(_ v: ProbeView, context: Context) { v.onError = onError }
+
+    final class ProbeView: NSView {
+        var onError: ((CGFloat) -> Void)?
+        private var timer: Timer?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            timer?.invalidate()
+            timer = nil
+            guard window != nil else { return }
+            // Toolbar items are moved around without telling their content: check a few times a second.
+            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.measure() }
+            }
+        }
+
+        private func measure() {
+            guard let window, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else { return }
+            // In full screen the toolbar has its own window, as wide as the screen.
+            let error = window.frame.width / 2 - convert(bounds, to: nil).midX
+            if abs(error) >= 1 { onError?(error.rounded()) }
+        }
+
+        deinit { timer?.invalidate() }
     }
 }
