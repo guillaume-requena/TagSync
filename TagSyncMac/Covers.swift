@@ -9,9 +9,11 @@ final class Covers {
     static let shared = Covers()
 
     struct Found: Codable {
-        let source: String        // "Deezer" / "iTunes"
+        let source: String        // "Deezer" / "iTunes" / "Bandcamp" / "ta bibliothèque"
         let artist: String
         let title: String
+        /// Album of the same release already in your library (with its cover): offered for this track too.
+        var album: String? = nil
     }
 
     private(set) var images: [String: NSImage] = [:]
@@ -54,8 +56,14 @@ final class Covers {
         if await Artwork.image(for: track) != nil { hasOwn.insert(id); return }   // the file already has one
         searching.insert(id)
         defer { searching.remove(id) }
-        guard let (data, found) = await Self.search(artist: track.artist, title: track.title),
-              let img = NSImage(data: data) else { notFound.insert(id); return }
+        // 1. Another copy of the same track in the library that has a cover (e.g. "X" vs "X (Original Mix)").
+        // 2. Online, then: does the library already hold that release (same artist + album) with a cover?
+        var hit = await localCopy(of: track)
+        if hit == nil, let online = await Self.search(artist: track.artist, title: track.title) {
+            hit = await localAlbum(online.1.album, artist: track.artist) ?? (online.0, Found(
+                source: online.1.source, artist: online.1.artist, title: online.1.title, album: nil))
+        }
+        guard let (data, found) = hit, let img = NSImage(data: data) else { notFound.insert(id); return }
         try? data.write(to: imageURL(id))
         try? JSONEncoder().encode(found).write(to: infoURL(id))
         images[id] = img
@@ -67,12 +75,45 @@ final class Covers {
         await lookup(track)
     }
 
-    /// Writes the found cover into the MP3 (through the bridge).
-    func commit(_ track: Track) async {
+    // MARK: – Same release already in the library
+
+    private func localCopy(of track: Track) async -> (Data, Found)? {
+        let title = Self.words(Self.clean(track.title)), artist = Self.words(track.artist)
+        guard !title.isEmpty else { return nil }
+        for t in Library.shared.tracks where t.id != track.id
+            && Self.words(Self.clean(t.title)) == title && !Self.words(t.artist).isDisjoint(with: artist) {
+            if let img = await Artwork.image(for: t), let data = Self.jpeg(img) {
+                return (data, Found(source: "ta bibliothèque", artist: t.artist, title: t.title,
+                                    album: t.album.isEmpty ? nil : t.album))
+            }
+        }
+        return nil
+    }
+
+    private func localAlbum(_ album: String?, artist: String) async -> (Data, Found)? {
+        guard let album, !album.isEmpty else { return nil }
+        let a = Self.words(album), who = Self.words(artist)
+        for t in Library.shared.tracks where !t.album.isEmpty && Self.words(t.album) == a
+            && !Self.words(t.artist).isDisjoint(with: who) {
+            if let img = await Artwork.image(for: t), let data = Self.jpeg(img) {
+                return (data, Found(source: "ta bibliothèque", artist: t.artist, title: t.title, album: t.album))
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func jpeg(_ image: NSImage) -> Data? {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+    }
+
+    /// Writes the found cover into the MP3 (through the bridge), and the album if asked.
+    func commit(_ track: Track, album: String? = nil) async {
         guard let data = try? Data(contentsOf: imageURL(track.id)) else { return }
         error[track.id] = nil
         do {
-            try await BridgeAPI.writeArtwork(id: track.id, image: data)
+            try await BridgeAPI.writeArtwork(id: track.id, image: data, album: album)
+            if let album { Library.shared.set(.album, album, for: track.id) }
             written.insert(track.id)
             if let img = images[track.id] { Artwork.store(img, for: track.id) }
             try? FileManager.default.removeItem(at: imageURL(track.id))
@@ -112,14 +153,14 @@ final class Covers {
             let artist: Artist
             let album: Album
             struct Artist: Decodable { let name: String }
-            struct Album: Decodable { let cover_xl: String?; let cover_big: String? }
+            struct Album: Decodable { let title: String?; let cover_xl: String?; let cover_big: String? }
         }
         guard let (d, _) = try? await URLSession.shared.data(from: c.url!),
               let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
         guard let best = reply.data.first(where: { matches($0.artist.name, $0.title, artist: artist, title: title) }),
               let s = best.album.cover_xl ?? best.album.cover_big, let url = URL(string: s),
               let (img, _) = try? await URLSession.shared.data(from: url), img.count > 1000 else { return nil }
-        return (img, Found(source: "Deezer", artist: best.artist.name, title: best.title))
+        return (img, Found(source: "Deezer", artist: best.artist.name, title: best.title, album: best.album.title))
     }
 
     private nonisolated static func itunes(_ q: String, artist: String, title: String) async -> (Data, Found)? {
@@ -127,7 +168,9 @@ final class Covers {
         c.queryItems = [URLQueryItem(name: "term", value: q), URLQueryItem(name: "entity", value: "song"),
                         URLQueryItem(name: "limit", value: "10")]
         struct Reply: Decodable { let results: [Item] }
-        struct Item: Decodable { let trackName: String?; let artistName: String?; let artworkUrl100: String? }
+        struct Item: Decodable {
+            let trackName: String?; let artistName: String?; let artworkUrl100: String?; let collectionName: String?
+        }
         guard let (d, _) = try? await URLSession.shared.data(from: c.url!),
               let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
         guard let best = reply.results.first(where: {
@@ -135,7 +178,8 @@ final class Covers {
               let s = best.artworkUrl100?.replacingOccurrences(of: "100x100", with: "600x600"),
               let url = URL(string: s), let (img, _) = try? await URLSession.shared.data(from: url),
               img.count > 1000 else { return nil }
-        return (img, Found(source: "iTunes", artist: best.artistName ?? "", title: best.trackName ?? ""))
+        return (img, Found(source: "iTunes", artist: best.artistName ?? "", title: best.trackName ?? "",
+                           album: best.collectionName))
     }
 
     /// Bandcamp's own search box API (no key). On compilations the track is named "Artist - Title".
@@ -146,7 +190,7 @@ final class Covers {
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["search_text": q, "search_filter": "t",
                                                                     "full_page": false])
         struct Reply: Decodable { let auto: Auto; struct Auto: Decodable { let results: [Item] } }
-        struct Item: Decodable { let name: String; let band_name: String?; let art_id: Int? }
+        struct Item: Decodable { let name: String; let band_name: String?; let art_id: Int?; let album_name: String? }
         guard let (d, _) = try? await URLSession.shared.data(for: req),
               let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
         for item in reply.auto.results {
@@ -157,7 +201,7 @@ final class Covers {
             guard matches(a, t, artist: artist, title: title),
                   let url = URL(string: "https://f4.bcbits.com/img/a\(art)_16.jpg"),
                   let (img, _) = try? await URLSession.shared.data(from: url), img.count > 1000 else { continue }
-            return (img, Found(source: "Bandcamp", artist: a, title: t))
+            return (img, Found(source: "Bandcamp", artist: a, title: t, album: item.album_name))
         }
         return nil
     }

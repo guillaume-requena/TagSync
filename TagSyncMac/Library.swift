@@ -70,6 +70,7 @@ final class Library {
             let changed = loadedOnce && stamp != lastApplyStamp && lastApplyStamp != nil
             status = s
             lastApplyStamp = stamp
+            if (s.conflicts ?? 0) > 0 || !conflicts.isEmpty { await loadConflicts() }
             // Rekordbox was just written (reload real ids), or the bridge wasn't up at launch.
             if (changed || !loadedOnce) && !isLoading { await refresh() }
         } catch {
@@ -141,6 +142,22 @@ final class Library {
         t.rating = rating
         update(t)
         push([BridgeAPI.Change(title: t.title, artist: t.artist, rating: rating)])
+    }
+
+    enum EditableField { case genre, label, album }
+
+    /// Genre / label / album, written to Rekordbox like the tags (when it is closed).
+    func set(_ field: EditableField, _ value: String, for id: String) {
+        let v = value.trimmingCharacters(in: .whitespaces)
+        guard var t = byId[id], !v.isEmpty else { return }
+        var change = BridgeAPI.Change(title: t.title, artist: t.artist)
+        switch field {
+        case .genre: guard t.genre != v else { return }; t.genre = v; change.genre = v
+        case .label: guard t.label != v else { return }; t.label = v; change.label = v
+        case .album: guard t.album != v else { return }; t.album = v; change.album = v
+        }
+        update(t)
+        push([change])
     }
 
     func toggleTag(_ name: String, _ category: TagCategory, for id: String) {
@@ -243,6 +260,20 @@ final class Library {
             do { try await BridgeAPI.send(playlists: [.init(name: p.name, trackIds: p.trackIds)]); await refreshStatus() }
             catch { errorMessage = error.localizedDescription }
         }
+    }
+
+    /// Conflicts with the phone (refreshed with the status).
+    private(set) var conflicts: [Conflict] = []
+
+    func loadConflicts() async {
+        conflicts = (try? await BridgeAPI.conflicts()) ?? []
+    }
+
+    func resolve(_ c: Conflict, keep: String) async {
+        do { try await BridgeAPI.resolve(c, keep: keep) } catch { errorMessage = error.localizedDescription }
+        await loadConflicts()
+        await refresh()
+        await refreshStatus()
     }
 
     func writeNow() async {

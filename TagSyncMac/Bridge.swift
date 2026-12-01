@@ -6,7 +6,7 @@ struct Track: Decodable, Identifiable, Hashable {
     let id: String
     let title: String
     let artist: String
-    let album: String
+    var album: String
     let bpm: Double
     let key: String
     let duration: Int
@@ -140,7 +140,41 @@ struct BridgeStatus: Decodable, Equatable {
     let host: String
     let rekordboxRunning: Bool
     let pendingChanges: Int
+    var conflicts: Int? = nil
     let lastApply: LastApply?
+}
+
+/// The phone and the Mac changed the same thing differently; Rekordbox waits until one is picked.
+struct Conflict: Decodable, Identifiable, Hashable {
+    let key: String
+    let title: String
+    let artist: String
+    let field: String
+    let mac: Value
+    let phone: Value
+    var id: String { key + "#" + field }
+
+    enum Value: Decodable, Hashable, CustomStringConvertible {
+        case int(Int), text(String)
+        init(from d: Decoder) throws {
+            let c = try d.singleValueContainer()
+            if let i = try? c.decode(Int.self) { self = .int(i) } else { self = .text(try c.decode(String.self)) }
+        }
+        var description: String {
+            switch self {
+            case .int(let i): return String(repeating: "★", count: i) + String(repeating: "☆", count: max(5 - i, 0))
+            case .text(let s): return s.isEmpty ? "(vide)" : s
+            }
+        }
+    }
+
+    var fieldTitle: String {
+        if field.hasPrefix("tag:") {
+            let parts = field.split(separator: ":", maxSplits: 2)
+            return "Tag « \(parts.count == 3 ? String(parts[2]) : field) »"
+        }
+        return ["rating": "Note", "genre": "Genre", "label": "Label", "album": "Album"][field] ?? field
+    }
 }
 
 enum BridgeError: LocalizedError {
@@ -210,9 +244,20 @@ enum BridgeAPI {
     }
 
     /// Adds a cover to the track's MP3 (only if it has none).
-    static func writeArtwork(id: String, image: Data) async throws {
-        struct Body: Encodable { let id: String; let image: String }
-        _ = try await send("/artwork", method: "POST", body: Body(id: id, image: image.base64EncodedString()))
+    static func writeArtwork(id: String, image: Data, album: String? = nil) async throws {
+        struct Body: Encodable { let id: String; let image: String; let album: String? }
+        _ = try await send("/artwork", method: "POST",
+                           body: Body(id: id, image: image.base64EncodedString(), album: album))
+    }
+
+    static func conflicts() async throws -> [Conflict] {
+        struct Reply: Decodable { let conflicts: [Conflict] }
+        return try JSONDecoder().decode(Reply.self, from: try await send("/conflicts")).conflicts
+    }
+
+    static func resolve(_ c: Conflict, keep: String) async throws {
+        struct Body: Encodable { let key: String; let field: String; let keep: String }
+        _ = try await send("/conflicts/resolve", method: "POST", body: Body(key: c.key, field: c.field, keep: keep))
     }
 
     struct TagRef: Encodable { let category: String; let name: String }
@@ -222,6 +267,10 @@ enum BridgeAPI {
         var addTags: [TagRef] = []
         var removeTags: [TagRef] = []
         var rating: Int? = nil
+        var genre: String? = nil
+        var label: String? = nil
+        var album: String? = nil
+        var source = "mac"
     }
 
     static func send(changes: [Change]) async throws {

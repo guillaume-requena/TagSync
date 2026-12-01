@@ -178,13 +178,16 @@ class Bridge:
             tracks = []
             for t in lib["tracks"]:
                 entry = lib["tags"].get(f"{t['title']}|||{t['artist']}", {})
-                tracks.append({**t, **{k: entry.get(k) for k in
-                                       ("energy", "style", "components", "situation",
-                                        "rating", "genre", "label")}})
+                row = {**t, **{k: entry.get(k) for k in
+                               ("energy", "style", "components", "situation",
+                                "rating", "genre", "label")}}
+                if entry.get("album") is not None:
+                    row["album"] = entry["album"]
+                tracks.append(row)
             return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
                     "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
-    def write_artwork(self, track_id: str, image: bytes) -> dict:
+    def write_artwork(self, track_id: str, image: bytes, album: str = "") -> dict:
         """Add a cover to an MP3 that has none (ID3 APIC). Nothing else in the file changes:
         other tags stay, the audio is not re-encoded. Logged so it can be undone."""
         with self.lock:
@@ -216,6 +219,9 @@ class Bridge:
             version = audio.tags.version[1] if audio.tags.version[1] in (3, 4) else 3
             audio.tags.add(APIC(encoding=3 if version == 4 else 1, mime=mime, type=3,
                                 desc="Cover", data=image))
+            if album and not audio.tags.getall("TALB"):
+                from mutagen.id3 import TALB
+                audio.tags.add(TALB(encoding=3 if version == 4 else 1, text=[album]))
             audio.save(v2_version=version)
 
             check = MP3(str(path))
@@ -262,6 +268,57 @@ class Bridge:
             write_json(QUEUE_PATH, queue)
             return queue
 
+    # ── Conflicts between the phone and the Mac ─────────────────────────────
+
+    _FIELDS = ("rating", "genre", "label", "album")
+
+    @staticmethod
+    def _track_key(change: dict) -> str:
+        return f"{change['title']}|||{change['artist']}"
+
+    def conflicts(self) -> list[dict]:
+        """Same track, same field, different values from the phone and from the Mac."""
+        sides: dict[str, dict[str, dict]] = {}
+        for c in self.pending():
+            if c.get("kind") == "playlist":
+                continue
+            side = sides.setdefault(self._track_key(c), {"mac": {}, "phone": {}})[c.get("source", "phone")]
+            for f in self._FIELDS:
+                if f in c:
+                    side[f] = c[f]          # later changes from the same side win
+            for verb, field in (("ajouté", "addTags"), ("retiré", "removeTags")):
+                for t in c.get(field, []):
+                    side[f"tag:{t['category']}:{t['name']}"] = verb
+        out = []
+        for key, s in sides.items():
+            title, artist = key.split("|||", 1)
+            for field in sorted(set(s["mac"]) & set(s["phone"])):
+                if s["mac"][field] != s["phone"][field]:
+                    out.append({"key": key, "title": title, "artist": artist, "field": field,
+                                "mac": s["mac"][field], "phone": s["phone"][field]})
+        return out
+
+    def resolve_conflict(self, key: str, field: str, keep: str) -> list[dict]:
+        """Drops the other side's value for this field, so `keep`'s value goes to Rekordbox."""
+        if keep not in ("mac", "phone"):
+            raise BadRequest("keep must be 'mac' or 'phone'")
+        drop = "phone" if keep == "mac" else "mac"
+        with self.lock:
+            queue = []
+            for c in self.pending():
+                if c.get("kind") != "playlist" and self._track_key(c) == key and c.get("source", "phone") == drop:
+                    if field.startswith("tag:"):
+                        _, cat, name = field.split(":", 2)
+                        for lst in ("addTags", "removeTags"):
+                            c[lst] = [t for t in c.get(lst, []) if not (t["category"] == cat and t["name"] == name)]
+                    else:
+                        c.pop(field, None)
+                    if not (c.get("addTags") or c.get("removeTags") or any(f in c for f in self._FIELDS)):
+                        continue            # nothing left in this change
+                queue.append(c)
+            write_json(QUEUE_PATH, queue)
+            return self.conflicts()
+
     def enqueue_playlists(self, ops: list[dict]) -> list[dict]:
         clean = [validate_playlist_op(o) for o in ops]
         with self.lock:
@@ -289,6 +346,10 @@ class Bridge:
             queue = self.pending()
             if not queue:
                 return {"status": "nothing_to_apply"}
+            conflicts = self.conflicts()
+            if conflicts:
+                # The phone and the Mac disagree: nothing is written until it is settled on the Mac.
+                return {"status": "conflicts", "conflicts": conflicts, "pending": len(queue)}
             if rekordbox_running():
                 return {"status": "rekordbox_running", "pending": len(queue)}
 
@@ -510,7 +571,7 @@ def overlay_pending(library: dict, queue: list[dict]) -> dict:
                 entry[t["category"]].append(t["name"])
             if t["name"] not in entry["rekordboxTags"]:
                 entry["rekordboxTags"].append(t["name"])
-        for field in ("rating", "genre", "label"):
+        for field in ("rating", "genre", "label", "album"):
             if change.get(field) is not None:
                 entry[field] = change[field]
         tags[key] = entry
@@ -555,9 +616,11 @@ def validate_change(c) -> dict:
         if not isinstance(rating, int) or not 0 <= rating <= 5:
             raise BadRequest(f"rating must be an integer 0-5, got {rating!r}")
         out["rating"] = rating
-    for field in ("genre", "label"):
+    for field in ("genre", "label", "album"):
         if c.get(field) is not None:
             out[field] = str(c[field]).strip()
+    # Who made the change: the Mac app says so, everything else is the phone.
+    out["source"] = "mac" if c.get("source") == "mac" else "phone"
     return out
 
 
@@ -679,6 +742,11 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             label = db.get_label(Name=change["label"]).first() or db.add_label(change["label"])
             res["label"] = {"from": content.LabelName or "", "to": change["label"]}
             content.LabelID = label.ID
+
+        if change.get("album") and change["album"] != (content.AlbumName or ""):
+            album = db.get_album(Name=change["album"]).first() or db.add_album(change["album"])
+            res["album"] = {"from": content.AlbumName or "", "to": change["album"]}
+            content.AlbumID = album.ID
 
         wanted = {k: change[k] for k in ("rating", "genre", "label") if change.get(k)}
         if wanted:
@@ -890,6 +958,7 @@ def make_handler(bridge: Bridge, token: str):
                     "libraryId": library_id, "isCopy": bool(bridge.db_dir),
                     "rekordboxRunning": rekordbox_running(),
                     "pendingChanges": len(bridge.pending()),
+                    "conflicts": len(bridge.conflicts()),
                     "lastApply": bridge.last_apply and {
                         "appliedAt": bridge.last_apply["appliedAt"],
                         "summary": summarise(bridge.last_apply["results"])}}
@@ -907,6 +976,8 @@ def make_handler(bridge: Bridge, token: str):
                     return self.send_json(200, {"pending": bridge.pending()})
                 if path == "/tracks":
                     return self.send_json(200, bridge.tracks())
+                if path == "/conflicts":
+                    return self.send_json(200, {"conflicts": bridge.conflicts()})
                 if path == "/sections":
                     from urllib.parse import parse_qs, urlsplit
                     track_id = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
@@ -942,6 +1013,13 @@ def make_handler(bridge: Bridge, token: str):
                     queue = bridge.enqueue_playlists(ops)
                     return self.send_json(202, {"queued": len(ops), "pending": len(queue),
                                                 "rekordboxRunning": rekordbox_running()})
+                if path == "/conflicts/resolve":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict) or not body.get("key") or not body.get("field"):
+                        raise BadRequest("body must be {\"key\", \"field\", \"keep\"}")
+                    left = bridge.resolve_conflict(str(body["key"]), str(body["field"]), str(body.get("keep")))
+                    return self.send_json(200, {"conflicts": left})
                 if path == "/artwork":
                     import base64
                     length = int(self.headers.get("Content-Length") or 0)
@@ -949,10 +1027,11 @@ def make_handler(bridge: Bridge, token: str):
                     if not isinstance(body, dict) or not body.get("id") or not body.get("image"):
                         raise BadRequest("body must be {\"id\": ..., \"image\": base64}")
                     image = base64.b64decode(body["image"], validate=True)
-                    return self.send_json(200, bridge.write_artwork(str(body["id"]), image))
+                    return self.send_json(200, bridge.write_artwork(str(body["id"]), image,
+                                                                    album=str(body.get("album") or "").strip()))
                 if path == "/apply":
                     result = bridge.apply()
-                    code = {"rekordbox_running": 409, "error": 500}.get(result["status"], 200)
+                    code = {"rekordbox_running": 409, "conflicts": 409, "error": 500}.get(result["status"], 200)
                     return self.send_json(code, result)
                 self.send_json(404, {"error": f"unknown endpoint {path}"})
             except (BadRequest, json.JSONDecodeError) as exc:

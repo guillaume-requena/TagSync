@@ -107,16 +107,20 @@ struct SyncStatusButton: View {
     }
 
     private var pending: Int { library.status?.pendingChanges ?? 0 }
+    private var conflicts: Int { library.status?.conflicts ?? 0 }
     private var title: String {
         guard library.status != nil else { return "Pont arrêté" }
+        if conflicts > 0 { return "\(conflicts) conflit\(conflicts > 1 ? "s" : "")" }
         return pending == 0 ? "À jour" : "\(pending) en attente"
     }
     private var icon: String {
         guard library.status != nil else { return "bolt.horizontal.circle" }
+        if conflicts > 0 { return "exclamationmark.triangle.fill" }
         return pending == 0 ? "checkmark.circle" : "clock.arrow.circlepath"
     }
     private var color: Color {
         guard library.status != nil else { return .secondary }
+        if conflicts > 0 { return .red }
         return pending == 0 ? .green : .orange
     }
 }

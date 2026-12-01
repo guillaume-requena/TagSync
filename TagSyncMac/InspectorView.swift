@@ -24,9 +24,9 @@ struct InspectorView: View {
                         info("BPM", t.bpmText)
                         info("Clé", t.key)
                         info("Durée", t.durationText)
-                        info("Genre", t.genre)
-                        info("Label", t.label)
-                        info("Album", t.album)
+                        editable("Genre", t.genre, .genre, t)
+                        editable("Label", t.label, .label, t)
+                        editable("Album", t.album, .album, t)
                         info("Ajouté", t.addedDate)
                     }
                     .font(.callout)
@@ -72,6 +72,14 @@ struct InspectorView: View {
         }
     }
 
+    private func editable(_ label: String, _ value: String, _ field: Library.EditableField, _ t: Track) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            EditableValue(value: value) { library.set(field, $0, for: t.id) }
+                .id(t.id + label)      // reset the text when another track is shown
+        }
+    }
+
     @ViewBuilder
     private func info(_ label: String, _ value: String) -> some View {
         if !value.isEmpty {
@@ -88,6 +96,7 @@ struct CoverOffer: View {
     let track: Track
     var covers = Covers.shared
     @State private var busy = false
+    @State private var withAlbum = true
 
     var body: some View {
         let id = track.id
@@ -112,15 +121,24 @@ struct CoverOffer: View {
                   systemImage: "checkmark.circle.fill")
                 .font(.caption).foregroundStyle(.green)
         } else if covers.images[id] != nil {
+            let f = covers.info[id]
+            let album = f?.album.flatMap { $0.isEmpty || !track.album.isEmpty ? nil : $0 }
             VStack(alignment: .leading, spacing: 6) {
-                if let f = covers.info[id] {
-                    Text("Pochette trouvée sur \(f.source) · « \(f.artist) – \(f.title) »")
+                if let f {
+                    Text(f.source == "ta bibliothèque"
+                         ? "Même sortie que « \(f.artist) – \(f.title) » dans ta bibliothèque"
+                         : "Pochette trouvée sur \(f.source) · « \(f.artist) – \(f.title) »")
                         .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let album {
+                    Toggle("Mettre aussi l'album « \(album) »", isOn: $withAlbum)
+                        .toggleStyle(.checkbox).font(.caption)
                 }
                 HStack {
                     Button {
                         busy = true
-                        Task { await covers.commit(track); busy = false }
+                        Task { await covers.commit(track, album: withAlbum ? album : nil); busy = false }
                     } label: {
                         Label("Écrire dans le MP3", systemImage: "square.and.arrow.down")
                     }
@@ -140,5 +158,29 @@ struct CoverOffer: View {
         }
         // Selecting a track is enough: no need to play it for the search to start.
         .task(id: id) { await covers.lookup(track) }
+    }
+}
+
+/// Click to edit; Enter or leaving the field saves (empty = unchanged).
+struct EditableValue: View {
+    let value: String
+    var onCommit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("—", text: $text)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onAppear { text = value }
+            .onChange(of: value) { _, v in if !focused { text = v } }
+            .onSubmit(commit)
+            .onChange(of: focused) { _, f in if !f { commit() } }
+            .help("Clique pour modifier · écrit dans Rekordbox à sa fermeture")
+    }
+
+    private func commit() {
+        let v = text.trimmingCharacters(in: .whitespaces)
+        if v.isEmpty { text = value } else if v != value { onCommit(v) }
     }
 }

@@ -92,7 +92,9 @@ struct SyncStatusPanel: View {
                 row(s.rekordboxRunning ? "Rekordbox ouvert" : "Rekordbox fermé",
                     s.rekordboxRunning ? "lock.fill" : "lock.open.fill",
                     s.rekordboxRunning ? .orange : .green)
-                if s.pendingChanges == 0 {
+                if !library.conflicts.isEmpty {
+                    ConflictsView()
+                } else if s.pendingChanges == 0 {
                     row("Tout est écrit dans Rekordbox", "checkmark.circle.fill", .green)
                 } else {
                     row("\(s.pendingChanges) modif\(s.pendingChanges > 1 ? "s" : "") en attente",
@@ -129,6 +131,7 @@ struct SyncStatusPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .task { await library.loadConflicts() }
     }
 
     private func row(_ text: String, _ icon: String, _ color: Color) -> some View {
@@ -137,5 +140,49 @@ struct SyncStatusPanel: View {
         } icon: {
             Image(systemName: icon).foregroundStyle(color)
         }
+    }
+}
+
+/// The phone and the Mac changed the same thing: pick which one goes to Rekordbox.
+struct ConflictsView: View {
+    var library = Library.shared
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("\(library.conflicts.count) conflit\(library.conflicts.count > 1 ? "s" : "") avec le téléphone",
+                  systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+            Text("Rien n'est écrit dans Rekordbox tant qu'ils ne sont pas réglés.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(library.conflicts) { c in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(c.title).font(.callout.weight(.semibold)).lineLimit(1)
+                            Text("\(c.artist) · \(c.fieldTitle)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            HStack {
+                                Button { pick(c, "mac") } label: {
+                                    Label(c.mac.description, systemImage: "laptopcomputer")
+                                }
+                                Button { pick(c, "phone") } label: {
+                                    Label(c.phone.description, systemImage: "iphone")
+                                }
+                            }
+                            .controlSize(.small)
+                            .disabled(busy)
+                        }
+                        Divider()
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+        }
+    }
+
+    private func pick(_ c: Conflict, _ keep: String) {
+        busy = true
+        Task { await library.resolve(c, keep: keep); busy = false }
     }
 }
