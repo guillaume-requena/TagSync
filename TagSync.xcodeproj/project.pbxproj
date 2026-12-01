@@ -50,6 +50,9 @@
 		M015 /* SuggestionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N015 /* SuggestionsView.swift */; };
 		M016 /* Covers.swift in Sources */ = {isa = PBXBuildFile; fileRef = N016 /* Covers.swift */; };
 		M017 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
+		M018 /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N018 /* QueueView.swift */; };
+		M019 /* AddToSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = N019 /* AddToSet.swift */; };
+		M020 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = N020 /* Theme.swift */; };
 		A099 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
 		M013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N013 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -101,6 +104,9 @@
 		N015 /* SuggestionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionsView.swift; sourceTree = "<group>"; };
 		N016 /* Covers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Covers.swift; sourceTree = "<group>"; };
 		N017 /* KnownLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownLabels.swift; sourceTree = "<group>"; };
+		N018 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
+		N019 /* AddToSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToSet.swift; sourceTree = "<group>"; };
+		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		N013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -209,6 +215,9 @@
 				N015 /* SuggestionsView.swift */,
 				N016 /* Covers.swift */,
 				N017 /* KnownLabels.swift */,
+				N018 /* QueueView.swift */,
+				N019 /* AddToSet.swift */,
+				N020 /* Theme.swift */,
 				N013 /* Assets.xcassets */,
 			);
 			path = TagSyncMac;
@@ -371,6 +380,9 @@
 				M015 /* SuggestionsView.swift in Sources */,
 				M016 /* Covers.swift in Sources */,
 				M017 /* KnownLabels.swift in Sources */,
+				M018 /* QueueView.swift in Sources */,
+				M019 /* AddToSet.swift in Sources */,
+				M020 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

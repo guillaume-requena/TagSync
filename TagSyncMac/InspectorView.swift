@@ -5,8 +5,13 @@ struct InspectorView: View {
     var library = Library.shared
     @State private var newTag: [TagCategory: String] = [:]
 
+    var player = Player.shared
+
+    /// The selected track; with nothing selected (e.g. after switching playlist), the one playing.
     private var track: Track? {
-        selection.count == 1 ? selection.first.flatMap { library.byId[$0] } : nil
+        if selection.count == 1 { return selection.first.flatMap { library.byId[$0] } }
+        if selection.isEmpty, let id = player.current?.id { return library.byId[id] }
+        return nil
     }
 
     var body: some View {
@@ -15,9 +20,13 @@ struct InspectorView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ArtworkView(track: t)
                     CoverOffer(track: t)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(t.title).font(.headline).textSelection(.enabled)
-                        Text(t.artist).foregroundStyle(.secondary).textSelection(.enabled)
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.title).font(.headline).textSelection(.enabled)
+                            Text(t.artist).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                        Spacer(minLength: 4)
+                        AddToSetButton(trackId: t.id)
                     }
 
                     Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {

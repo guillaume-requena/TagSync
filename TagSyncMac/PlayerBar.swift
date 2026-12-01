@@ -19,6 +19,8 @@ struct PlayerBar: View {
             if let t = player.current {
                 ArtworkView(track: t, iconSize: 14, corner: 4)
                     .frame(width: 36, height: 36)
+                    .draggable(t.id) { DragPreview(track: t) }   // drop it on a set in the sidebar
+                    .help("Glisse la pochette sur un set pour l'y ajouter")
             }
 
             VStack(alignment: .leading, spacing: 1) {
@@ -32,6 +34,8 @@ struct PlayerBar: View {
                 }
             }
             .frame(width: 230, alignment: .leading)
+
+            if let t = player.current { AddToSetButton(trackId: t.id) }
 
             Text(Track.format(seconds: player.progress * player.duration))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -58,7 +62,7 @@ struct PlayerBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(.bar)
+        .themeBar(Theme.shared.current.bar)
         .overlay(alignment: .top) { Divider() }
     }
 }

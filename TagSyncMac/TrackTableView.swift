@@ -6,6 +6,8 @@ struct TrackTableView: View {
     @Binding var selection: Set<Track.ID>
     @AppStorage("playOnSelect") private var playOnSelect = true
     @State private var sortOrder: [KeyPathComparator<Track>] = []
+    @FocusState private var focused: Bool
+    var keyboard = KeyboardFocus.shared
 
     private var rows: [Track] {
         let visible = library.visibleTracks
@@ -24,7 +26,7 @@ struct TrackTableView: View {
                     Image(systemName: player.current?.id == t.id
                           ? (player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
                           : "play.fill")
-                        .foregroundStyle(player.current?.id == t.id ? Color.accentColor : .secondary)
+                        .foregroundStyle(player.current?.id == t.id ? Theme.accent : .secondary)
                 }
                 .buttonStyle(.borderless)
                 .disabled(!t.playable)
@@ -80,6 +82,14 @@ struct TrackTableView: View {
                   let t = rows.first(where: { $0.id == id }), t.playable else { return }
             player.play(t, in: rows)
         }
+        .themeBackground(Theme.shared.current.content)
+        // System stripes are near-black: on a tinted background they look like holes.
+        .scrollEdgeEffectHidden(true, for: .top)
+        .alternatingRowBackgrounds(Theme.shared.current.content == nil ? .enabled : .disabled)
+        .focused($focused)
+        // Tab between this list and « BPM + clé »: see KeyboardFocus.install().
+        .onChange(of: focused) { _, f in if f { keyboard.target = .table } }
+        .onChange(of: keyboard.request) { _, _ in if keyboard.target == .table { focused = true } }
         .onKeyPress(.space) {
             if player.current == nil, let t = rows.first(where: { selection.contains($0.id) }) {
                 player.play(t, in: rows)
@@ -114,6 +124,7 @@ struct TrackTableView: View {
         let ordered = rows.map(\.id).filter(ids.contains)
         if let t = rows.first(where: { ids.contains($0.id) }) {
             Button("Écouter") { player.play(t, in: rows) }.disabled(!t.playable)
+            QueueMenuItems(track: t)
             Button("Afficher les morceaux compatibles (\(t.key))") { library.compatibleKey = t.key }
                 .disabled(t.key.isEmpty)
             Divider()
@@ -166,7 +177,7 @@ struct TrackTableView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.bar)
+        .themeBar(Theme.shared.current.bar)
     }
 }
 

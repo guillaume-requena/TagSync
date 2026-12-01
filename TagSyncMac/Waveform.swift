@@ -209,7 +209,7 @@ struct WaveformBar: View {
         guard let data, !data.peaks.isEmpty else {
             // Not loaded (yet): a plain line.
             ctx.fill(Path(CGRect(x: 0, y: mid - 1, width: size.width, height: 2)), with: .color(.secondary.opacity(0.3)))
-            ctx.fill(Path(CGRect(x: 0, y: mid - 1, width: playedX, height: 2)), with: .color(.accentColor))
+            ctx.fill(Path(CGRect(x: 0, y: mid - 1, width: playedX, height: 2)), with: .color(Theme.accent))
             return
         }
         let step: CGFloat = 3, barWidth: CGFloat = 2
@@ -232,7 +232,7 @@ struct WaveformBar: View {
         }
         ctx.fill(restPeak, with: .color(.secondary.opacity(0.25)))
         ctx.fill(restBody, with: .color(.secondary.opacity(0.55)))
-        ctx.fill(playedPeak, with: .color(.accentColor.opacity(0.45)))
-        ctx.fill(playedBody, with: .color(.accentColor))
+        ctx.fill(playedPeak, with: .color(Theme.accent.opacity(0.45)))
+        ctx.fill(playedBody, with: .color(Theme.accent))
     }
 }

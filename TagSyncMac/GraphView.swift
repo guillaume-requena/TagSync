@@ -191,6 +191,7 @@ struct GraphView: View {
     var library = Library.shared
     var player = Player.shared
     @AppStorage("graphColorBy") private var colorBy: ColorBy = .genre
+    @AppStorage("displayMode") private var displayMode: DisplayMode = .list
     @State private var hovered: GraphPoint?
     @State private var hoverLocation: CGPoint = .zero
     @State private var map: TagMap.Result?
@@ -238,9 +239,17 @@ struct GraphView: View {
                 if mode == .map && map == nil {
                     ProgressView("Calcul de la carte…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if allPoints.isEmpty {
-                    ContentUnavailableView(mode == .map ? "Aucun morceau tagué ici" : "Aucun morceau avec BPM et clé",
-                                           systemImage: "chart.dots.scatter",
-                                           description: Text("Change les filtres ou la playlist."))
+                    ContentUnavailableView {
+                        Label(mode == .map ? "Aucun morceau tagué ici" : "Aucun morceau avec BPM et clé",
+                              systemImage: "chart.dots.scatter")
+                    } description: {
+                        Text(tracks.isEmpty
+                             ? (library.hasFilters ? "Les filtres cachent tous les morceaux." : "Cette liste est vide.")
+                             : "\(tracks.count) morceau\(tracks.count > 1 ? "x" : "") ici, mais \(mode == .map ? "sans tag" : "sans BPM ou clé"). La vue liste les montre tous.")
+                    } actions: {
+                        if library.hasFilters { Button("Effacer les filtres") { library.clearFilters() } }
+                        Button("Voir la liste") { displayMode = .list }
+                    }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     PointsChart(mode: mode, points: points, domain: grouping.domain, range: grouping.range,
@@ -268,12 +277,13 @@ struct GraphView: View {
             if let m = scrollMonitor { NSEvent.removeMonitor(m) }
             scrollMonitor = nil
         }
-        // The map is laid out from the whole playlist (not the search or filters), so it stays put
-        // while you type and filtered tracks show where they sit in it.
-        .task(id: mapKey(library.sourceTracks)) {
+        // The map is laid out from the whole library (not the playlist, search or filters): it stays
+        // put, a small set still has enough tags to place its tracks, and filtered tracks show where
+        // they sit in it.
+        .task(id: mapKey(library.tracks)) {
             guard mode == .map else { return }
             map = nil
-            let input = library.sourceTracks
+            let input = library.tracks
             let result = await Task.detached(priority: .userInitiated) { TagMap.compute(input) }.value
             guard !Task.isCancelled else { return }   // a newer layout is on its way
             map = result
@@ -403,20 +413,9 @@ struct GraphView: View {
     private func overlay(proxy: ChartProxy, points: [GraphPoint], tracks: [Track]) -> some View {
         GeometryReader { geo in
             let plot = proxy.plotFrame.map { geo[$0] } ?? .zero
+            ZStack(alignment: .topLeading) {
             Rectangle().fill(.clear).contentShape(Rectangle())
                 .onChange(of: plot, initial: true) { _, r in nav.plot = r }
-                .onContinuousHover { phase in
-                    switch phase {
-                    case .active(let location):
-                        hoverLocation = location
-                        nav.pointer = plot.contains(location) ? location : nil
-                        hovered = dragStart == nil
-                            ? nearest(to: location, in: points, proxy: proxy, plotOrigin: plot.origin) : nil
-                    case .ended:
-                        hovered = nil
-                        nav.pointer = nil
-                    }
-                }
                 .gesture(
                     DragGesture(minimumDistance: 4)
                         .onChanged { v in
@@ -440,6 +439,20 @@ struct GraphView: View {
                     selection = [t.id]
                     player.play(t, in: order)
                 }
+            // A handle under the point you're over: dragging from a point drags the track (drop it on a
+            // set in the sidebar); dragging anywhere else moves the graph.
+            if let p = hovered, let t = library.byId[p.id], let pos = proxy.position(for: (x: p.x, y: p.y)) {
+                Circle()
+                    .fill(Color.white.opacity(0.001))
+                    .frame(width: 24, height: 24)
+                    .position(x: pos.x + plot.origin.x, y: pos.y + plot.origin.y)
+                    .onTapGesture {
+                        let order = points.compactMap { library.byId[$0.id] }.sorted { ($0.bpm, $0.key) < ($1.bpm, $1.key) }
+                        selection = [t.id]
+                        player.play(t, in: order)
+                    }
+                    .draggable(t.id) { DragPreview(track: t) }
+            }
             if let p = hovered {
                 HStack(alignment: .top, spacing: 8) {
                     if let t = library.byId[p.id] {
@@ -448,7 +461,7 @@ struct GraphView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if p.isPlaying {
                             Label("En lecture", systemImage: "speaker.wave.2.fill")
-                                .font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
+                                .font(.caption2.weight(.semibold)).foregroundStyle(Theme.accent)
                         }
                         Text(p.title).font(.callout.weight(.semibold)).lineLimit(2)
                         Text(p.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -462,6 +475,20 @@ struct GraphView: View {
                 .position(x: min(max(hoverLocation.x + 12, 170), geo.size.width - 170),
                           y: max(hoverLocation.y - 34, 30))
                 .allowsHitTesting(false)
+            }
+            }
+            // On the whole overlay, so moving onto the drag handle doesn't count as leaving.
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoverLocation = location
+                    nav.pointer = plot.contains(location) ? location : nil
+                    hovered = dragStart == nil
+                        ? nearest(to: location, in: points, proxy: proxy, plotOrigin: plot.origin) : nil
+                case .ended:
+                    hovered = nil
+                    nav.pointer = nil
+                }
             }
         }
     }
@@ -504,7 +531,7 @@ struct PointsChart: View, Equatable {
                 ForEach(band.rows, id: \.self) { row in
                     RectangleMark(xStart: .value("BPM", band.bpmMin), xEnd: .value("BPM", band.bpmMax),
                                   yStart: .value("Clé", row - 0.5), yEnd: .value("Clé", row + 0.5))
-                        .foregroundStyle(Color.accentColor.opacity(0.12))
+                        .foregroundStyle(Theme.accent.opacity(0.12))
                 }
             }
             ForEach(points) { p in
@@ -518,7 +545,7 @@ struct PointsChart: View, Equatable {
                 PointMark(x: .value("x", p.x), y: .value("y", p.y))
                     .symbol(.circle)
                     .symbolSize(900)
-                    .foregroundStyle(Color.accentColor.opacity(0.22))
+                    .foregroundStyle(Theme.accent.opacity(0.22))
                 PointMark(x: .value("x", p.x), y: .value("y", p.y))
                     .symbol(.circle)
                     .symbolSize(300)
@@ -526,7 +553,7 @@ struct PointsChart: View, Equatable {
                 PointMark(x: .value("x", p.x), y: .value("y", p.y))
                     .symbol(.circle)
                     .symbolSize(190)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Theme.accent)
             }
         }
         .chartForegroundStyleScale(domain: domain, range: range)
@@ -627,6 +654,7 @@ enum TagMap {
             .sorted { counts[tags[$0]]! > counts[tags[$1]]! }
             .prefix(24)
             .map { Label(id: tags[$0], name: tags[$0], x: v1[$0] * scale, y: v2[$0] * scale) }
+
         return Result(positions: positions, labels: labels)
     }
 

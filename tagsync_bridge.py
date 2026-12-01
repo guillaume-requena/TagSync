@@ -697,7 +697,11 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
         if not s.rb_local_deleted:
             assignments.setdefault(s.ContentID, {})[s.MyTagID] = s
 
-    by_path = {c.FolderPath: c for c in db.get_content() if c.FolderPath and not c.rb_local_deleted}
+    # Several Rekordbox entries can point at the same file: a relocate moves all of them.
+    by_path: dict[str, list] = {}
+    for c in db.get_content():
+        if c.FolderPath and not c.rb_local_deleted:
+            by_path.setdefault(c.FolderPath, []).append(c)
 
     results = []
     for change in queue:
@@ -705,13 +709,18 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
                "added": [], "removed": [], "createdTags": []}
         if change.get("relocate"):
             r = change["relocate"]
-            content = by_path.get(r["from"])
-            if content is None:
+            found = by_path.pop(r["from"], [])
+            if not found:
                 res["status"] = "not_found"
             else:
-                content.FolderPath = r["to"]
-                content.FileNameL = Path(r["to"]).name
-                res["relocated"] = r
+                for content in found:
+                    content.FolderPath = r["to"]
+                    content.FileNameL = Path(r["to"]).name
+                    # With the file: exactly these entries, even when another has the same title.
+                    if change.get("album") == "" and content.AlbumID:
+                        content.AlbumID = None
+                by_path.setdefault(r["to"], []).extend(found)
+                res["relocated"] = {**r, "entries": len(found)}
                 res["status"] = "applied"
             results.append(res)
             continue
@@ -768,6 +777,10 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             album = db.get_album(Name=change["album"]).first() or db.add_album(change["album"])
             res["album"] = {"from": content.AlbumName or "", "to": change["album"]}
             content.AlbumID = album.ID
+        elif change.get("album") == "" and content.AlbumID:
+            # An empty album clears it (e.g. a downloader's name stored as the album).
+            res["album"] = {"from": content.AlbumName or "", "to": ""}
+            content.AlbumID = None
 
         wanted = {k: change[k] for k in ("rating", "genre", "label") if change.get(k)}
         if wanted:

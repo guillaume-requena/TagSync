@@ -1,0 +1,134 @@
+import SwiftUI
+
+/// « À suivre »: the track playing, the tracks you added by hand, then the rest of the list
+/// the player is walking through.
+struct QueueView: View {
+    @Binding var selection: Set<Track.ID>
+    var player = Player.shared
+
+    var body: some View {
+        let added = player.upNext
+        let rest = Array(player.listAfter.prefix(200))
+        if player.current == nil && added.isEmpty {
+            ContentUnavailableView("Rien en lecture", systemImage: "list.bullet",
+                                   description: Text("Lance un morceau, ou clic droit › « Lire ensuite » / « Ajouter à la file »."))
+        } else {
+            List {
+                if let now = player.current {
+                    Section("En lecture") {
+                        QueueRow(track: now, isPlaying: true)
+                            .onTapGesture { selection = [now.id] }
+                    }
+                }
+                if !added.isEmpty {
+                    Section {
+                        ForEach(Array(added.enumerated()), id: \.element.id) { i, t in
+                            QueueRow(track: t, isPlaying: false)
+                                .onTapGesture(count: 2) { player.jump(toUpNext: i) }
+                                .onTapGesture { selection = [t.id] }
+                                .contextMenu {
+                                    Button("Lire maintenant") { player.jump(toUpNext: i) }
+                                    Button("Retirer de la file") { player.removeFromUpNext(at: [i]) }
+                                }
+                        }
+                        .onMove { player.moveUpNext(from: $0, to: $1) }
+                        .onDelete { player.removeFromUpNext(at: $0) }
+                    } header: {
+                        HStack {
+                            Text("Ajoutés par toi")
+                            Spacer()
+                            Button("Effacer") { player.clearUpNext() }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                        }
+                    }
+                }
+                if !rest.isEmpty {
+                    Section("Puis, dans la liste") {
+                        ForEach(rest) { t in
+                            QueueRow(track: t, isPlaying: false)
+                                .onTapGesture(count: 2) { player.jump(toList: t.id) }
+                                .onTapGesture { selection = [t.id] }
+                                .contextMenu {
+                                    Button("Lire maintenant") { player.jump(toList: t.id) }
+                                    Button("Lire ensuite") { player.playNext(t) }
+                                    Button("Ne pas lire") { player.removeFromList(t.id) }
+                                }
+                        }
+                    }
+                }
+            }
+            .listStyle(.inset)
+            .help("Double-clic pour écouter · glisser pour réordonner tes ajouts · clic droit pour retirer")
+        }
+    }
+}
+
+private struct QueueRow: View {
+    let track: Track
+    let isPlaying: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ArtworkView(track: track, iconSize: 12, corner: 3)
+                .frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.callout.weight(isPlaying ? .semibold : .regular))
+                    .foregroundStyle(isPlaying ? Theme.accent : .primary)
+                    .lineLimit(1)
+                Text([track.artist, track.bpmText, track.key].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// « Lire ensuite » / « Ajouter à la file », for any track's right-click menu.
+struct QueueMenuItems: View {
+    let track: Track
+    var body: some View {
+        Button("Lire ensuite") { Player.shared.playNext(track) }
+            .disabled(!track.playable)
+        Button("Ajouter à la file") { Player.shared.addToQueue(track) }
+            .disabled(!track.playable)
+    }
+}
+
+/// Which list the keyboard is in: Tab goes from the track list to « BPM + clé » and back.
+@MainActor
+@Observable
+final class KeyboardFocus {
+    static let shared = KeyboardFocus()
+    enum Target { case table, suggestions }
+    var target: Target = .table
+    /// Bumped on every Tab so the same target can be asked for twice.
+    private(set) var request = 0
+    func move(to t: Target) { target = t; request += 1 }
+
+    @ObservationIgnored private var monitor: Any?
+
+    /// The library is an AppKit table, which eats Tab itself (SwiftUI's onKeyPress never sees it),
+    /// so Tab is caught for the whole window here instead.
+    func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.keyCode == 48,                       // Tab (also ⇧Tab)
+                  event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                  !(event.window?.firstResponder is NSText),          // typing in a field: normal Tab
+                  event.window?.attachedSheet == nil,
+                  UserDefaults.standard.object(forKey: "showInspector") as? Bool ?? true,
+                  (UserDefaults.standard.string(forKey: "panelTab") ?? "info") == PanelTab.suggestions.rawValue
+            else { return event }
+            // Go by what really has the keyboard: a click in the table doesn't always tell SwiftUI.
+            let inTable = event.window?.firstResponder is NSTableView
+            self.move(to: inTable ? .suggestions : .table)
+            return nil
+        }
+    }
+}
+

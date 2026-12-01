@@ -81,6 +81,7 @@ struct SidebarView: View {
                 folderContents(tree, playingIn: playingIn)
             }
         }
+        .themeBackground(Theme.shared.current.sidebar)
         .listStyle(.sidebar)
         .sheet(isPresented: $showNewSet) {
             NewSetSheet(name: $newName) { name in
@@ -101,7 +102,7 @@ struct SidebarView: View {
                         Text(sub.name)
                     } icon: {
                         Image(systemName: "folder.fill")
-                            .foregroundStyle(hot ? Color.accentColor : .secondary)
+                            .foregroundStyle(hot ? Theme.accent : .secondary)
                     }
                     .fontWeight(hot ? .semibold : .regular)
                 }
@@ -128,6 +129,8 @@ struct PlaylistRow: View {
     let editable: Bool
     let isPlaying: Bool
     var library = Library.shared
+    @State private var renaming = false
+    @State private var newName = ""
 
     var body: some View {
         let p = playlist
@@ -136,10 +139,10 @@ struct PlaylistRow: View {
                 Text(p.name)
             } icon: {
                 Image(systemName: editable ? "music.note.list" : "list.bullet")
-                    .foregroundStyle(isPlaying ? Color.accentColor : .secondary)
+                    .foregroundStyle(isPlaying ? Theme.accent : .secondary)
             }
             .fontWeight(isPlaying ? .semibold : .regular)
-            .foregroundStyle(isPlaying ? Color.accentColor : .primary)
+            .foregroundStyle(isPlaying ? Theme.accent : .primary)
             Spacer()
             if p.pending {
                 Image(systemName: "clock.arrow.circlepath")
@@ -162,8 +165,13 @@ struct PlaylistRow: View {
             }
             return true
         }
+        .sheet(isPresented: $renaming) {
+            NewSetSheet(name: $newName, title: "Renommer le set", action: "Renommer") { library.rename(p, to: $0) }
+                .onAppear { newName = p.name }
+        }
         .contextMenu {
             if editable {
+                Button("Renommer…") { renaming = true }
                 Button("Dupliquer") { library.source = .playlist(library.duplicate(p).id) }
                 Divider()
                 Button("Supprimer le set", role: .destructive) { library.delete(p) }
@@ -176,12 +184,14 @@ struct PlaylistRow: View {
 
 struct NewSetSheet: View {
     @Binding var name: String
+    var title = "Nouveau set"
+    var action = "Créer"
     var onCreate: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Nouveau set").font(.headline)
+            Text(title).font(.headline)
             TextField("Nom", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 280)
@@ -189,7 +199,7 @@ struct NewSetSheet: View {
             HStack {
                 Spacer()
                 Button("Annuler", role: .cancel) { dismiss() }
-                Button("Créer", action: create)
+                Button(action, action: create)
                     .keyboardShortcut(.defaultAction)
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

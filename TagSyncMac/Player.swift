@@ -18,7 +18,12 @@ final class Player {
     var startFraction: Double = 0
     var autoAdvance = true
 
-    private var queue: [Track] = []
+    /// The list the current track was started from: the player walks through it.
+    private(set) var queue: [Track] = []
+    /// Where we are in `queue` (the last track of the list that played).
+    private var anchor: String?
+    /// Tracks you added by hand (« Lire ensuite » / « Ajouter à la file »): played before the list goes on.
+    private(set) var upNext: [Track] = []
     private let player = AVPlayer()
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -42,7 +47,52 @@ final class Player {
 
     func play(_ track: Track, in list: [Track]) {
         queue = list.filter(\.playable)
+        anchor = track.id
         start(track)
+    }
+
+    // MARK: – Up next
+
+    /// What comes after the current track: your added tracks, then the rest of the list.
+    var listAfter: [Track] {
+        guard let anchor, let i = queue.firstIndex(where: { $0.id == anchor }) else { return [] }
+        return Array(queue[(i + 1)...])
+    }
+
+    func playNext(_ track: Track) {
+        guard track.playable else { return }
+        upNext.removeAll { $0.id == track.id }
+        upNext.insert(track, at: 0)
+        if current == nil { next() }
+    }
+
+    func addToQueue(_ track: Track) {
+        guard track.playable else { return }
+        upNext.removeAll { $0.id == track.id }
+        upNext.append(track)
+        if current == nil { next() }
+    }
+
+    func removeFromUpNext(at offsets: IndexSet) { upNext.remove(atOffsets: offsets) }
+    func moveUpNext(from: IndexSet, to: Int) { upNext.move(fromOffsets: from, toOffset: to) }
+    func clearUpNext() { upNext.removeAll() }
+
+    /// Skips the list from here: removes a coming track of the list.
+    func removeFromList(_ id: String) {
+        guard id != anchor else { return }
+        queue.removeAll { $0.id == id }
+    }
+
+    /// Jumps to a track in « À suivre ».
+    func jump(toUpNext index: Int) {
+        guard upNext.indices.contains(index) else { return }
+        start(upNext.remove(at: index))
+    }
+
+    func jump(toList id: String) {
+        guard let t = queue.first(where: { $0.id == id }) else { return }
+        anchor = id
+        start(t)
     }
 
     private func start(_ track: Track) {
@@ -82,17 +132,22 @@ final class Player {
 
     @discardableResult
     func next() -> Bool {
-        guard let current, let i = queue.firstIndex(where: { $0.id == current.id }), i + 1 < queue.count
-        else { return false }
-        start(queue[i + 1])
+        if !upNext.isEmpty { start(upNext.removeFirst()); return true }
+        guard let t = listAfter.first else { return false }
+        anchor = t.id
+        start(t)
         return true
     }
 
     func previous() {
         guard let current else { return }
         if time > 3 { seek(to: 0); return }
-        if let i = queue.firstIndex(where: { $0.id == current.id }), i > 0 { start(queue[i - 1]) }
-        else { seek(to: 0) }
+        // From an added track, go back to the list; otherwise one step back in the list.
+        if current.id != anchor, let a = queue.first(where: { $0.id == anchor }) { start(a) }
+        else if let i = queue.firstIndex(where: { $0.id == current.id }), i > 0 {
+            anchor = queue[i - 1].id
+            start(queue[i - 1])
+        } else { seek(to: 0) }
     }
 
     func seek(to fraction: Double) {

@@ -3,10 +3,22 @@ import SwiftUI
 // MARK: – Right panel: Infos / Suggestions, picked from an icon column (like Rekordbox)
 
 enum PanelTab: String, CaseIterable, Identifiable {
-    case info, suggestions
+    case info, suggestions, queue
     var id: String { rawValue }
-    var icon: String { self == .info ? "info.circle" : "point.3.connected.trianglepath.dotted" }
-    var title: String { self == .info ? "Infos" : "BPM + clé" }
+    var icon: String {
+        switch self {
+        case .info: "info.circle"
+        case .suggestions: "point.3.connected.trianglepath.dotted"
+        case .queue: "list.bullet"
+        }
+    }
+    var title: String {
+        switch self {
+        case .info: "Infos"
+        case .suggestions: "BPM + clé"
+        case .queue: "À suivre"
+        }
+    }
 }
 
 struct RightPanel: View {
@@ -21,6 +33,7 @@ struct RightPanel: View {
                     switch tab {
                     case .info: InspectorView(selection: selection)
                     case .suggestions: SuggestionsView(selection: $selection)
+                    case .queue: QueueView(selection: $selection)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -37,7 +50,7 @@ struct RightPanel: View {
                         Image(systemName: t.icon)
                             .font(.system(size: 15, weight: .medium))
                             .frame(width: 30, height: 30)
-                            .background(open && tab == t ? Color.accentColor.opacity(0.85) : .clear,
+                            .background(open && tab == t ? Theme.accent.opacity(0.85) : .clear,
                                         in: RoundedRectangle(cornerRadius: 6))
                             .foregroundStyle(open && tab == t ? .white : .secondary)
                             .contentShape(Rectangle())
@@ -98,15 +111,28 @@ struct SuggestionsView: View {
     var library = Library.shared
     var player = Player.shared
     @State private var pinned: Track?
+    /// While you go through the list (↑ / ↓ or clicks), it stays built around the track you started
+    /// from: otherwise each track played would become the new reference and the list would reshuffle.
+    @State private var browsing: Track?
+    /// Where ↑ / ↓ are in the list (its own, the shared selection can be put back by the library table).
+    @State private var cursor: Track.ID?
+    @FocusState private var focused: Bool
+    var keyboard = KeyboardFocus.shared
 
     /// Follows the track playing (like Rekordbox's master deck), else the selected one.
     private var reference: Track? {
         if let pinned { return pinned }
+        if let browsing { return browsing }
         if let p = player.current { return p }
         return selection.count == 1 ? selection.first.flatMap { library.byId[$0] } : nil
     }
 
     var body: some View {
+        content
+            .onChange(of: keyboard.target) { _, t in if t == .table { browsing = nil; cursor = nil } }
+    }
+
+    @ViewBuilder private var content: some View {
         if let ref = reference {
             let list = Suggest.tracks(for: ref, in: library.tracks)
             VStack(spacing: 0) {
@@ -119,6 +145,7 @@ struct SuggestionsView: View {
                                                              ? "Rien à ±6 % de BPM dans une clé compatible."
                                                              : "Ce morceau n'a pas de BPM ou de clé."))
                 } else {
+                    ScrollViewReader { scroller in
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(list, id: \.track.id) { item in
@@ -126,14 +153,39 @@ struct SuggestionsView: View {
                                               isPlaying: player.current?.id == item.track.id)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
+                                        focused = true                  // ↑ / ↓ then move in this list
+                                        if pinned == nil, browsing == nil { browsing = ref }
+                                        cursor = item.track.id
+                                        keyboard.target = .suggestions
                                         selection = [item.track.id]     // so Infos shows it too
                                         guard item.track.playable else { return }
                                         player.play(item.track, in: list.map(\.track))
                                     }
                                     .draggable(item.track.id)
+                                    .contextMenu { QueueMenuItems(track: item.track) }
+                                    .id(item.track.id)
                                 Divider().padding(.leading, 58)
                             }
                         }
+                    }
+                    .focusable()
+                    .focused($focused)
+                    .focusEffectDisabled()
+                    // ↑ / ↓: previous / next suggestion, selected and played like a click.
+                    .onKeyPress(.downArrow) { step(1, in: list.map(\.track), scroller) }
+                    .onKeyPress(.upArrow) { step(-1, in: list.map(\.track), scroller) }
+                    .onChange(of: focused) { _, f in if f { keyboard.target = .suggestions } }
+                    .onChange(of: keyboard.request) { _, _ in
+                        if keyboard.target == .suggestions { focused = true }
+                    }
+                    .overlay {
+                        // Shows where the arrow keys go.
+                        if focused {
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(Theme.accent.opacity(0.6), lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     }
                 }
             }
@@ -141,6 +193,20 @@ struct SuggestionsView: View {
             ContentUnavailableView("Rien en lecture", systemImage: "point.3.connected.trianglepath.dotted",
                                    description: Text("Lance ou sélectionne un morceau pour voir ceux qui s'enchaînent bien avec."))
         }
+    }
+
+    private func step(_ delta: Int, in tracks: [Track], _ scroller: ScrollViewProxy) -> KeyPress.Result {
+        guard !tracks.isEmpty else { return .ignored }
+        if pinned == nil, browsing == nil { browsing = reference }
+        let currentId = cursor ?? player.current?.id
+        let i = currentId.flatMap { id in tracks.firstIndex { $0.id == id } }
+        let next = i.map { min(max($0 + delta, 0), tracks.count - 1) } ?? (delta > 0 ? 0 : tracks.count - 1)
+        let t = tracks[next]
+        cursor = t.id
+        selection = [t.id]
+        if t.playable { player.play(t, in: tracks) }
+        withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(t.id) }
+        return .handled
     }
 
     private func header(_ ref: Track) -> some View {
@@ -152,12 +218,12 @@ struct SuggestionsView: View {
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
-            Button { pinned = pinned == nil ? ref : nil } label: {
-                Image(systemName: pinned == nil ? "pin" : "pin.fill")
+            Button { pinned = pinned == nil ? ref : nil; browsing = nil } label: {
+                Image(systemName: pinned == nil ? "lock.open" : "lock.fill")
             }
             .buttonStyle(.borderless)
-            .foregroundStyle(pinned == nil ? Color.secondary : Color.accentColor)
-            .help(pinned == nil ? "Garder ce morceau comme référence (la liste ne suit plus la lecture)"
+            .foregroundStyle(pinned == nil ? Color.secondary : Theme.accent)
+            .help(pinned == nil ? "Verrouiller ce morceau comme référence (la liste ne suit plus la lecture)"
                                 : "Suivre à nouveau le morceau en lecture")
         }
         .padding(.horizontal, 10)
@@ -177,7 +243,7 @@ struct SuggestionRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(track.title)
                     .font(.callout.weight(isPlaying ? .semibold : .regular))
-                    .foregroundStyle(isPlaying ? Color.accentColor : track.playable ? .primary : .secondary)
+                    .foregroundStyle(isPlaying ? Theme.accent : track.playable ? .primary : .secondary)
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     Text(track.artist).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -193,7 +259,8 @@ struct SuggestionRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(isPlaying ? Color.accentColor.opacity(0.12) : .clear)
+        .background(isPlaying ? Theme.accent.opacity(0.12) : .clear)
         .help([track.genre, track.tagsText].filter { !$0.isEmpty }.joined(separator: " · "))
     }
 }
+

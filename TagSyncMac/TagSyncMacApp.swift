@@ -10,6 +10,10 @@ struct TagSyncMacApp: App {
             ContentView()
                 .task { await library.refresh() }
         }
+        // The window can't be (or reopen) narrower than the content: otherwise the sidebar
+        // comes up shifted and cut off at launch.
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 1280, height: 800)
         .commands {
             CommandMenu("Lecture") {
                 Button("Lecture / Pause") { Player.shared.togglePlay() }
@@ -24,10 +28,18 @@ struct TagSyncMacApp: App {
                 Button("Reculer de 30 s") { Player.shared.skip(-30) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             }
+            CommandGroup(after: .sidebar) { ThemeMenu() }
             CommandGroup(after: .newItem) {
                 Button("Recharger la bibliothèque") { Task { await library.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)
             }
+        }
+
+        // TagSync › Réglages… (⌘,)
+        Settings {
+            Form { ThemeMenu().pickerStyle(.inline) }
+                .padding(20)
+                .frame(width: 280)
         }
 
         MenuBarExtra {

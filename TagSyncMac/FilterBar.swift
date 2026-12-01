@@ -7,6 +7,9 @@ struct FilterBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // Scrolls sideways when the window is narrow instead of making the window's content
+            // wider than the window (which cut the sidebar off at launch).
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(TagCategory.allCases) { cat in
                     Menu(cat.title) {
@@ -64,6 +67,11 @@ struct FilterBar: View {
                 }
             }
             .controlSize(.small)
+            .padding(.vertical, 1)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // Under the toolbar, the system fades scroll views out: in light themes that washed the filters away.
+            .scrollEdgeEffectHidden(true, for: .all)
 
             if !library.requiredTags.isEmpty || library.compatibleKey != nil {
                 HStack(spacing: 6) {
@@ -71,7 +79,7 @@ struct FilterBar: View {
                         Chip(text: "Clé compatible \(key)", color: .green) { library.compatibleKey = nil }
                     }
                     ForEach(library.requiredTags.sorted(), id: \.self) { name in
-                        Chip(text: name, color: .accentColor) { library.requiredTags.remove(name) }
+                        Chip(text: name, color: Theme.accent) { library.requiredTags.remove(name) }
                     }
                 }
             }
@@ -83,7 +91,7 @@ struct FilterBar: View {
 
 struct Chip: View {
     let text: String
-    var color: Color = .accentColor
+    var color: Color = Theme.accent
     var selected = true
     var onTap: () -> Void
 

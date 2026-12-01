@@ -5,6 +5,8 @@ struct ContentView: View {
     @State private var selection: Set<Track.ID> = []
     @AppStorage("showInspector") private var showInspector = true
     @AppStorage("displayMode") private var mode: DisplayMode = .list
+    var theme = Theme.shared
+    var player = Player.shared
 
     var body: some View {
         NavigationSplitView {
@@ -41,10 +43,18 @@ struct ContentView: View {
             Divider()
             RightPanel(selection: $selection)
                 .frame(width: showInspector ? 320 : 40)
+                .themeBackground(theme.current.panel)
             }
-            Divider()
-            PlayerBar()
+            // No player until something plays: the bar slides in with the first track.
+            if player.current != nil {
+                PlayerBar()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            }
+            .animation(.easeInOut(duration: 0.25), value: player.current == nil)
+            .themeBackground(theme.current.content)
+            .toolbarBackground(theme.current.content ?? .clear, for: .windowToolbar)
+            .toolbarBackgroundVisibility(theme.current.content == nil ? .automatic : .visible, for: .windowToolbar)
             .navigationTitle(library.sourceTitle)
             .navigationSubtitle(subtitle)
             .searchable(text: $library.search, placement: .toolbar, prompt: "Titre, artiste, label, tag…")
@@ -74,12 +84,21 @@ struct ContentView: View {
                 }
             }
         }
+        .onAppear { KeyboardFocus.shared.install() }
         .task {
             // Don't start with the cursor blinking in the BPM "min" field (first text field of the window).
             try? await Task.sleep(for: .milliseconds(200))
             NSApp.keyWindow?.makeFirstResponder(nil)
         }
         .onChange(of: library.source) { _, _ in selection = [] }
+        // Infos follows the music: when another track starts, it becomes the selection
+        // (you can still click any other track to look at it).
+        .onChange(of: Player.shared.current?.id) { _, id in
+            if let id { selection = [id] }
+        }
+        .preferredColorScheme(theme.current.colorScheme)
+        .background(WindowTint(color: theme.current.content, scheme: theme.current.colorScheme))
+        .tint(theme.current.accent)
         .frame(minWidth: 1020, minHeight: 500)   // narrower: toolbar buttons fall into the » menu
     }
 

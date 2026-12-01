@@ -43,8 +43,10 @@ final class Library {
         defer { isLoading = false }
         do {
             let feed = try await BridgeAPI.tracks()
-            tracks = feed.tracks
-            byId = Dictionary(feed.tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // Streaming tracks in Rekordbox (e.g. "soundcloud:tracks:…") have no file here: hidden.
+            let local = feed.tracks.filter { $0.path.hasPrefix("/") }
+            tracks = local
+            byId = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             playlists = feed.playlists
             tagsyncFolder = feed.tagsyncFolder
             var tags: [TagCategory: [String]] = [:]
@@ -238,6 +240,24 @@ final class Library {
         edit(playlistId) { $0 = ids }
     }
 
+    /// Renames a set: Rekordbox gets the old one removed and the new name written with the same tracks.
+    func rename(_ p: Playlist, to newName: String) {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard isEditable(p), !name.isEmpty, name != p.name,
+              let i = playlists.firstIndex(where: { $0.id == p.id }) else { return }
+        let unique = name.lowercased() == p.name.lowercased() ? name : uniqueName(name)
+        let renamed = Playlist(name: unique, folderPath: p.folderPath, trackIds: p.trackIds, pending: true)
+        playlists[i] = renamed
+        if source == .playlist(p.id) { source = .playlist(renamed.id) }
+        Task {
+            do {
+                try await BridgeAPI.send(playlists: [.init(name: p.name, delete: true),
+                                                     .init(name: unique, trackIds: p.trackIds)])
+                await refreshStatus()
+            } catch { errorMessage = error.localizedDescription }
+        }
+    }
+
     func delete(_ p: Playlist) {
         guard isEditable(p) else { return }
         playlists.removeAll { $0.id == p.id }
@@ -317,7 +337,7 @@ struct KeyBadge: View {
     var body: some View {
         if match == .none {
             Text(key).monospacedDigit()
-                .foregroundStyle(isPlaying ? Color.accentColor : .primary)
+                .foregroundStyle(isPlaying ? Theme.accent : .primary)
         } else {
             Text(key)
                 .font(.caption.monospacedDigit().bold())
@@ -329,7 +349,7 @@ struct KeyBadge: View {
     }
 
     private var background: Color {
-        if isPlaying { return .accentColor }
+        if isPlaying { return Theme.accent }
         return match == .perfect ? .green : Color(red: 1, green: 0.75, blue: 0)
     }
 }
