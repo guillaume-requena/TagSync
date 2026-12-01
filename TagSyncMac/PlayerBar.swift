@@ -2,7 +2,6 @@ import SwiftUI
 
 struct PlayerBar: View {
     @Bindable var player = Player.shared
-    @State private var scrub: Double?
 
     var body: some View {
         HStack(spacing: 14) {
@@ -34,14 +33,11 @@ struct PlayerBar: View {
             }
             .frame(width: 230, alignment: .leading)
 
-            Text(Track.format(seconds: (scrub ?? player.progress) * player.duration))
+            Text(Track.format(seconds: player.progress * player.duration))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Slider(value: Binding(get: { scrub ?? player.progress }, set: { scrub = $0 }),
-                   in: 0...1) { editing in
-                if !editing, let s = scrub { player.seek(to: s); scrub = nil }
-            }
-            .controlSize(.small)
-            .disabled(player.current == nil)
+            WaveformBar(track: player.current, progress: player.progress) { player.seek(to: $0) }
+                .frame(height: 42)
+                .disabled(player.current == nil)
             Text(Track.format(seconds: player.duration))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
 

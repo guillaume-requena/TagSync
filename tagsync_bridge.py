@@ -184,6 +184,23 @@ class Bridge:
             return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
                     "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
+    def sections(self, track_id: str) -> dict:
+        """Rekordbox's phrase analysis for one track (intro, break, drop…), with times in seconds."""
+        with self.lock:
+            cache = self.__dict__.setdefault("_sections_cache", {})
+            if track_id in cache:
+                return cache[track_id]
+            db = self.open_db()
+            try:
+                content = db.get_content(ID=track_id)
+                if content is None:
+                    raise BadRequest(f"unknown track {track_id}")
+                result = read_sections(db, content)
+            finally:
+                db.close()
+            cache[track_id] = result
+            return result
+
     # ── Queue ────────────────────────────────────────────────────────────────
 
     def pending(self) -> list[dict]:
@@ -266,6 +283,53 @@ class Bridge:
                     self.apply()
             except Exception as exc:
                 print(f"[apply] background apply failed: {exc}")
+
+
+# Rekordbox phrase kinds, per track "mood" (see Deep Symmetry's ANLZ notes), mapped to DJ words.
+_PHRASES = {
+    1: {1: "Intro", 2: "Up", 3: "Down", 5: "Chorus", 6: "Outro"},                       # high
+    2: {1: "Intro", 2: "Verse", 3: "Verse", 4: "Verse", 5: "Verse", 6: "Verse", 7: "Verse",
+        8: "Bridge", 9: "Chorus", 10: "Outro"},                                          # mid
+    3: {1: "Intro", 2: "Verse", 3: "Verse", 4: "Verse", 5: "Verse", 6: "Verse", 7: "Verse",
+        8: "Bridge", 9: "Chorus", 10: "Outro"},                                          # low
+}
+_ROLES = {"Intro": ("intro", "Intro"), "Outro": ("outro", "Outro"), "Chorus": ("drop", "Drop"),
+          "Up": ("build", "Montée"), "Down": ("break", "Break"), "Bridge": ("break", "Break"),
+          "Verse": ("groove", "Groove")}
+
+
+def read_sections(db: Rekordbox6Database, content) -> dict:
+    """Phrases from the track's .EXT analysis file (PSSI) placed on its beat grid (PQTZ)."""
+    try:
+        ext = db.read_anlz_file(content, "EXT")
+        dat = db.read_anlz_file(content, "DAT")
+        pssi = ext.get_tag("PSSI").content if ext is not None else None
+        times = list(dat.get_tag("PQTZ").get_times()) if dat is not None else []
+    except Exception:
+        pssi, times = None, []
+    length = float(content.Length or 0)
+    if pssi is None or not times:
+        return {"sections": [], "length": length}
+
+    def at(beat: int) -> float:
+        return float(times[min(max(beat, 1), len(times)) - 1]) if beat <= len(times) else length
+
+    names = _PHRASES.get(int(pssi.mood), _PHRASES[2])
+    raw = []
+    entries = sorted(pssi.entries, key=lambda e: e.beat)
+    for i, e in enumerate(entries):
+        end_beat = entries[i + 1].beat if i + 1 < len(entries) else int(pssi.end_beat)
+        role, label = _ROLES.get(names.get(int(e.kind), "Verse"), ("groove", "Groove"))
+        raw.append({"start": at(int(e.beat)), "end": at(end_beat), "role": role, "label": label})
+    merged: list[dict] = []
+    for r in raw:  # one block per run of the same kind of phrase
+        if merged and merged[-1]["role"] == r["role"]:
+            merged[-1]["end"] = r["end"]
+        else:
+            merged.append(r)
+    for m in merged:
+        m["start"], m["end"] = round(m["start"], 2), round(m["end"], 2)
+    return {"sections": merged, "length": length}
 
 
 def build_library(db: Rekordbox6Database) -> dict:
@@ -798,6 +862,12 @@ def make_handler(bridge: Bridge, token: str):
                     return self.send_json(200, {"pending": bridge.pending()})
                 if path == "/tracks":
                     return self.send_json(200, bridge.tracks())
+                if path == "/sections":
+                    from urllib.parse import parse_qs, urlsplit
+                    track_id = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                    if not track_id:
+                        raise BadRequest("missing ?id=")
+                    return self.send_json(200, bridge.sections(track_id))
                 if path == "/history":
                     return self.send_json(200, {"history": read_json(HISTORY_PATH, [])})
                 self.send_json(404, {"error": f"unknown endpoint {path}"})

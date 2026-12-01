@@ -174,8 +174,11 @@ enum BridgeAPI {
     }
 
     private static func send(_ path: String, method: String = "GET", body: Encodable? = nil,
+                             query: [URLQueryItem] = [],
                              auth: Bool = true, timeout: TimeInterval = 60) async throws -> Data {
-        var req = URLRequest(url: base.appendingPathComponent(path), timeoutInterval: timeout)
+        var url = base.appendingPathComponent(path)
+        if !query.isEmpty { url.append(queryItems: query) }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
         if auth { req.setValue(try token(), forHTTPHeaderField: "X-TagSync-Token") }
         if let body {
@@ -197,6 +200,13 @@ enum BridgeAPI {
 
     static func tracks() async throws -> TrackFeed {
         try JSONDecoder().decode(TrackFeed.self, from: try await send("/tracks"))
+    }
+
+    /// Rekordbox's phrase analysis of a track (intro, montée, drop, break…).
+    static func sections(for id: String) async throws -> [TrackSection] {
+        struct Reply: Decodable { let sections: [TrackSection] }
+        let data = try await send("/sections", query: [URLQueryItem(name: "id", value: id)], timeout: 15)
+        return try JSONDecoder().decode(Reply.self, from: data).sections
     }
 
     struct TagRef: Encodable { let category: String; let name: String }

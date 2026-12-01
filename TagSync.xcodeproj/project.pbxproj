@@ -46,6 +46,7 @@
 		M010 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N010 /* InspectorView.swift */; };
 		M011 /* ArtworkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N011 /* ArtworkView.swift */; };
 		M012 /* GraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N012 /* GraphView.swift */; };
+		M014 /* Waveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = N014 /* Waveform.swift */; };
 		M013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N013 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -92,6 +93,7 @@
 		PROD_MAC /* TagSyncMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = TagSyncMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		N011 /* ArtworkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkView.swift; sourceTree = "<group>"; };
 		N012 /* GraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphView.swift; sourceTree = "<group>"; };
+		N014 /* Waveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Waveform.swift; sourceTree = "<group>"; };
 		N013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -196,6 +198,7 @@
 				N010 /* InspectorView.swift */,
 				N011 /* ArtworkView.swift */,
 				N012 /* GraphView.swift */,
+				N014 /* Waveform.swift */,
 				N013 /* Assets.xcassets */,
 			);
 			path = TagSyncMac;
@@ -353,6 +356,7 @@
 				M010 /* InspectorView.swift in Sources */,
 				M011 /* ArtworkView.swift in Sources */,
 				M012 /* GraphView.swift in Sources */,
+				M014 /* Waveform.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
