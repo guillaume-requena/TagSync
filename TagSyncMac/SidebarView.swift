@@ -52,10 +52,19 @@ struct SidebarView: View {
         let playingIn = self.playingIn
         let tree = PlaylistFolder.tree(library.playlists.filter { !library.isEditable($0) })
         List(selection: Binding(get: { library.source }, set: { library.source = $0 ?? .library })) {
-            Section {
-                Label("Bibliothèque", systemImage: "music.note.list")
+            Section("Bibliothèque") {
+                Label("Ajouts récents", systemImage: "clock").tag(Source.recent)
+                Label(BrowseKind.artists.title, systemImage: BrowseKind.artists.icon)
+                    .tag(Source.browse(.artists))
+                Label(BrowseKind.albums.title, systemImage: BrowseKind.albums.icon)
+                    .tag(Source.browse(.albums))
+                Label("Morceaux", systemImage: "music.note")
                     .badge(library.tracks.count)
                     .tag(Source.library)
+                Label(BrowseKind.genres.title, systemImage: BrowseKind.genres.icon)
+                    .tag(Source.browse(.genres))
+                Label(BrowseKind.labels.title, systemImage: BrowseKind.labels.icon)
+                    .tag(Source.browse(.labels))
             }
 
             Section {

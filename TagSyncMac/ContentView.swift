@@ -17,6 +17,12 @@ struct ContentView: View {
             // It lives in the detail column so the sidebar keeps the system's floating look.
             VStack(spacing: 0) {
             HStack(spacing: 0) {
+            // Artistes / Albums / Genres / Labels: their list first, then the tracks of the one picked.
+            if case .browse(let kind) = library.source {
+                BrowseColumn(kind: kind)
+                    .frame(width: 250)
+                Divider()
+            }
             VStack(spacing: 0) {
                 FilterBar()
                 Divider()
@@ -31,6 +37,10 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !library.loadedOnce {
                     ProgressView("Lecture de la bibliothèque Rekordbox…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if case .browse(let kind) = library.source, library.browseSelection[kind] == nil {
+                    ContentUnavailableView("Choisis dans la liste", systemImage: kind.icon,
+                                           description: Text("Ses morceaux s'afficheront ici."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if mode == .list {
                     TrackTableView(selection: $selection)

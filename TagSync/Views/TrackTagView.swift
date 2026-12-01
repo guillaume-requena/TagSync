@@ -465,41 +465,8 @@ struct LabelArtworkView: View {
     let labelName: String
     let size: CGFloat
 
-    // Maps known label names → asset names under "Labels/" namespace
-    private static let assetNames: [String: String] = [
-        "240 KM/H":            "Labels/240KMH",
-        "2FAST4YOU":           "Labels/2FAST4YOU",
-        "Afterlife":           "Labels/Afterlife",
-        "Body Language Berlin":"Labels/BodyLanguageBerlin",
-        "Hess Publica":        "Labels/HessPublica",
-        "TETE VIDE":           "Labels/TETEVIDE",
-        "Maricas Records":     "Labels/MaricasRecords",
-        "Molekül":             "Labels/Molekul",
-        "atöm":                "Labels/Atom",
-        "Kalahari Oyster Cult":"Labels/KalahariOysterCult",
-        "Get In Line":         "Labels/GetInLine",
-        "9FINITY":             "Labels/9FINITY",
-        "Punctuality":         "Labels/Punctuality",
-        "HOMODROP":            "Labels/HOMODROP",
-        "Step Ball Chain":     "Labels/StepBallChain",
-        "Musa":                "Labels/Musa",
-        "Lumière Noire":       "Labels/LumiereNoire",
-        "Ritmo Fatale":        "Labels/RitmoFatale",
-        "Mutual Rytm":         "Labels/MutualRytm",
-        "AURA":                "Labels/AURA",
-        "High Hoops":          "Labels/HighHoops",
-        "39 Records":          "Labels/39Records",
-        "HATE":                "Labels/HATE",
-        "Harmony Rec.":        "Labels/HarmonyRec",
-        "Basement Beats":      "Labels/BasementBeats",
-        "Grüv":                "Labels/GRUV",
-        "Zone":                "Labels/Zone",
-        "Hot Meal Records":    "Labels/HotMealRecords",
-        "Rotten City Records": "Labels/RottenCityRecords"
-    ]
-
     var body: some View {
-        if let assetName = Self.assetNames[labelName],
+        if let assetName = KnownLabels.logos[labelName],
            let uiImage = UIImage(named: assetName) {
             Image(uiImage: uiImage)
                 .resizable()

@@ -31,6 +31,13 @@ struct FilterBar: View {
                 }
                 .fixedSize()
 
+                Menu(library.label ?? "Label") {
+                    Button("Tous") { library.label = nil }
+                    Divider()
+                    ForEach(library.labels, id: \.self) { l in Button(l) { library.label = l } }
+                }
+                .fixedSize()
+
                 Menu(library.minRating > 0 ? "≥ \(String(repeating: "★", count: library.minRating))" : "Note") {
                     Button("Toutes") { library.minRating = 0 }
                     ForEach(1...5, id: \.self) { n in

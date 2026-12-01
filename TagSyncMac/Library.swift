@@ -2,8 +2,55 @@ import Foundation
 import Observation
 
 enum Source: Hashable {
-    case library
+    case library            // « Morceaux »: every track
+    case recent             // « Ajouts récents »
+    case browse(BrowseKind) // Artistes, Albums, Genres, Labels
     case playlist(String)   // Playlist.id
+}
+
+/// The « Bibliothèque » groupings, as in Apple Music (plus Labels).
+enum BrowseKind: String, CaseIterable, Hashable {
+    case artists, albums, genres, labels
+
+    var title: String {
+        switch self {
+        case .artists: "Artistes"
+        case .albums: "Albums"
+        case .genres: "Genres"
+        case .labels: "Labels"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .artists: "music.microphone"
+        case .albums: "square.stack"
+        case .genres: "guitars"
+        case .labels: "opticaldisc"
+        }
+    }
+    /// What a track is grouped under ("" = none).
+    func value(of t: Track) -> String {
+        switch self {
+        case .artists: t.artist
+        case .albums: t.album
+        case .genres: t.genre
+        case .labels: t.label
+        }
+    }
+    var noneTitle: String {
+        switch self {
+        case .artists: "Artiste inconnu"
+        case .albums: "Sans album"
+        case .genres: "Sans genre"
+        case .labels: "Sans label"
+        }
+    }
+}
+
+/// One entry of a browse list: an artist, album, genre or label and its tracks.
+struct BrowseGroup: Identifiable {
+    let id: String          // the value ("" = none)
+    let tracks: [Track]
 }
 
 /// The Rekordbox library as served by the bridge, plus filters and edits.
@@ -30,6 +77,9 @@ final class Library {
     var requiredTags: Set<String> = []
     var minRating = 0
     var genre: String?
+    /// Group picked in each browse list (Artistes, Albums…), kept when you come back to it.
+    var browseSelection: [BrowseKind: String] = [:]
+    var label: String?
     var bpmMin: Double?
     var bpmMax: Double?
     var compatibleKey: String?      // Camelot key the list must mix with
@@ -43,8 +93,9 @@ final class Library {
         defer { isLoading = false }
         do {
             let feed = try await BridgeAPI.tracks()
-            // Streaming tracks in Rekordbox (e.g. "soundcloud:tracks:…") have no file here: hidden.
-            let local = feed.tracks.filter { $0.path.hasPrefix("/") }
+            // Streaming tracks in Rekordbox (e.g. "soundcloud:tracks:…") have no file here, and the
+            // sampler loops Rekordbox installs itself (…/rekordbox/Sampler/…) aren't music: both hidden.
+            let local = feed.tracks.filter { $0.path.hasPrefix("/") && !$0.path.contains("/rekordbox/Sampler/") }
             tracks = local
             byId = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             playlists = feed.playlists
@@ -94,22 +145,48 @@ final class Library {
     var setPlaylists: [Playlist] { playlists.filter(isEditable) }
 
     var sourceTitle: String {
-        currentPlaylist?.name ?? "Bibliothèque"
+        switch source {
+        case .library: "Morceaux"
+        case .recent: "Ajouts récents"
+        case .browse(let k): browseSelection[k].map { $0.isEmpty ? k.noneTitle : $0 } ?? k.title
+        case .playlist: currentPlaylist?.name ?? "Bibliothèque"
+        }
     }
+
+    /// How many tracks « Ajouts récents » shows, newest first.
+    static let recentCount = 300
 
     /// Tracks of the current source, before filters (playlist order kept).
     var sourceTracks: [Track] {
-        if let p = currentPlaylist { return p.trackIds.compactMap { byId[$0] } }
-        return tracks
+        switch source {
+        case .playlist:
+            return currentPlaylist.map { $0.trackIds.compactMap { byId[$0] } } ?? tracks
+        case .library:
+            return tracks
+        case .recent:
+            return Array(tracks.sorted { $0.addedAt > $1.addedAt }.prefix(Self.recentCount))
+        case .browse(let k):
+            guard let v = browseSelection[k] else { return [] }
+            return tracks.filter { k.value(of: $0) == v }
+        }
+    }
+
+    /// Artists, albums, genres or labels, A → Z (the "none" group last).
+    func groups(_ kind: BrowseKind) -> [BrowseGroup] {
+        let byValue = Dictionary(grouping: tracks, by: kind.value(of:))
+        return byValue.map { BrowseGroup(id: $0.key, tracks: $0.value) }.sorted { a, b in
+            if a.id.isEmpty != b.id.isEmpty { return !a.id.isEmpty }
+            return a.id.localizedCaseInsensitiveCompare(b.id) == .orderedAscending
+        }
     }
 
     var hasFilters: Bool {
-        !search.isEmpty || !requiredTags.isEmpty || minRating > 0 || genre != nil
+        !search.isEmpty || !requiredTags.isEmpty || minRating > 0 || genre != nil || label != nil
             || bpmMin != nil || bpmMax != nil || compatibleKey != nil
     }
 
     func clearFilters() {
-        search = ""; requiredTags = []; minRating = 0; genre = nil
+        search = ""; requiredTags = []; minRating = 0; genre = nil; label = nil
         bpmMin = nil; bpmMax = nil; compatibleKey = nil
     }
 
@@ -119,6 +196,7 @@ final class Library {
         return sourceTracks.filter { t in
             if t.rating < minRating { return false }
             if let genre, t.genre != genre { return false }
+            if let label, t.label != label { return false }
             if let bpmMin, t.bpm < bpmMin { return false }
             if let bpmMax, t.bpm > bpmMax { return false }
             if let compatible, !compatible.contains(t.key.uppercased()) { return false }
@@ -133,6 +211,12 @@ final class Library {
 
     var genres: [String] {
         Array(Set(tracks.map(\.genre).filter { !$0.isEmpty })).sorted {
+            $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
+        }
+    }
+
+    var labels: [String] {
+        Array(Set(tracks.map(\.label).filter { !$0.isEmpty })).sorted {
             $0.localizedCaseInsensitiveCompare($1) == .orderedAscending
         }
     }

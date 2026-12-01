@@ -21,18 +21,20 @@ struct TrackTableView: View {
     var body: some View {
         let rows = self.rows
         Table(of: Track.self, selection: $selection, sortOrder: $sortOrder) {
+            // Only shows which track is playing (double-click or Entrée plays one).
             TableColumn("") { t in
-                Button { player.play(t, in: rows) } label: {
-                    Image(systemName: player.current?.id == t.id
-                          ? (player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                          : "play.fill")
-                        .foregroundStyle(player.current?.id == t.id ? Theme.accent : .secondary)
+                if player.current?.id == t.id {
+                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Theme.accent)
+                } else if !t.playable {
+                    Image(systemName: "exclamationmark.circle")
+                        .font(.system(size: 9))
+                        .foregroundStyle(.tertiary)
+                        .help("Fichier absent de ce Mac")
                 }
-                .buttonStyle(.borderless)
-                .disabled(!t.playable)
-                .help(t.playable ? "Écouter" : "Fichier absent de ce Mac")
             }
-            .width(22)
+            .width(14)
             TableColumn("Titre", value: \.title) { t in
                 Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
             }

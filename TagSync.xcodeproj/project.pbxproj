@@ -18,6 +18,8 @@
 		A009 /* TrackTagView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B009 /* TrackTagView.swift */; };
 		A010 /* ExportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B010 /* ExportView.swift */; };
 		A011 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B011 /* Assets.xcassets */; };
+		A098 /* LabelLogos.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B098 /* LabelLogos.xcassets */; };
+		M022 /* LabelLogos.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B098 /* LabelLogos.xcassets */; };
 		A012 /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B012 /* MediaPlayer.framework */; };
 		A014 /* PlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B014 /* PlayerController.swift */; };
 		A015 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B015 /* MainTabView.swift */; };
@@ -53,6 +55,7 @@
 		M018 /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N018 /* QueueView.swift */; };
 		M019 /* AddToSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = N019 /* AddToSet.swift */; };
 		M020 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = N020 /* Theme.swift */; };
+		M021 /* BrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N021 /* BrowseView.swift */; };
 		A099 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
 		M013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N013 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -69,6 +72,7 @@
 		B009 /* TrackTagView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackTagView.swift; sourceTree = "<group>"; };
 		B010 /* ExportView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportView.swift; sourceTree = "<group>"; };
 		B011 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B098 /* LabelLogos.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = LabelLogos.xcassets; sourceTree = "<group>"; };
 		B012 /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
 		B013 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B014 /* PlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerController.swift; sourceTree = "<group>"; };
@@ -107,6 +111,7 @@
 		N018 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
 		N019 /* AddToSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToSet.swift; sourceTree = "<group>"; };
 		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		N021 /* BrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseView.swift; sourceTree = "<group>"; };
 		N013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -136,6 +141,7 @@
 				B002 /* ContentView.swift */,
 				B013 /* Info.plist */,
 				B011 /* Assets.xcassets */,
+				B098 /* LabelLogos.xcassets */,
 				GRP_MODELS /* Models */,
 				GRP_VIEWS /* Views */,
 			);
@@ -218,6 +224,7 @@
 				N018 /* QueueView.swift */,
 				N019 /* AddToSet.swift */,
 				N020 /* Theme.swift */,
+				N021 /* BrowseView.swift */,
 				N013 /* Assets.xcassets */,
 			);
 			path = TagSyncMac;
@@ -313,6 +320,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A011 /* Assets.xcassets in Resources */,
+				A098 /* LabelLogos.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -321,6 +329,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				M013 /* Assets.xcassets in Resources */,
+				M022 /* LabelLogos.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -383,6 +392,7 @@
 				M018 /* QueueView.swift in Sources */,
 				M019 /* AddToSet.swift in Sources */,
 				M020 /* Theme.swift in Sources */,
+				M021 /* BrowseView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

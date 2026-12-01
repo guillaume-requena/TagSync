@@ -616,7 +616,7 @@ def validate_change(c) -> dict:
         if not isinstance(rating, int) or not 0 <= rating <= 5:
             raise BadRequest(f"rating must be an integer 0-5, got {rating!r}")
         out["rating"] = rating
-    for field in ("genre", "label", "album"):
+    for field in ("genre", "label", "album", "comment"):
         if c.get(field) is not None:
             out[field] = str(c[field]).strip()
     # Who made the change: the Mac app says so, everything else is the phone.
@@ -772,6 +772,10 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             label = db.get_label(Name=change["label"]).first() or db.add_label(change["label"])
             res["label"] = {"from": content.LabelName or "", "to": change["label"]}
             content.LabelID = label.ID
+        elif change.get("label") == "" and content.LabelID:
+            # An empty label clears it (a wrong or unknown label from the file's tags).
+            res["label"] = {"from": content.LabelName or "", "to": ""}
+            content.LabelID = None
 
         if change.get("album") and change["album"] != (content.AlbumName or ""):
             album = db.get_album(Name=change["album"]).first() or db.add_album(change["album"])
@@ -781,6 +785,11 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             # An empty album clears it (e.g. a downloader's name stored as the album).
             res["album"] = {"from": content.AlbumName or "", "to": ""}
             content.AlbumID = None
+
+        if "comment" in change and change["comment"] != (content.Commnt or ""):
+            # "" clears it (e.g. a store's "Visit https://…" left in the file's tags).
+            res["comment"] = {"from": content.Commnt or "", "to": change["comment"]}
+            content.Commnt = change["comment"]
 
         wanted = {k: change[k] for k in ("rating", "genre", "label") if change.get(k)}
         if wanted:
