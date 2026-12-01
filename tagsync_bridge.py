@@ -621,6 +621,13 @@ def validate_change(c) -> dict:
             out[field] = str(c[field]).strip()
     # Who made the change: the Mac app says so, everything else is the phone.
     out["source"] = "mac" if c.get("source") == "mac" else "phone"
+    # A file that moved on disk (e.g. Music re-sorted it into its album folder).
+    if c.get("relocate") is not None:
+        r = c["relocate"] or {}
+        src, dst = str(r.get("from") or ""), str(r.get("to") or "")
+        if not (src.startswith("/") and dst.startswith("/") and Path(dst).is_file()):
+            raise BadRequest("relocate needs absolute 'from' and an existing 'to' file")
+        out["relocate"] = {"from": src, "to": dst}
     return out
 
 
@@ -690,10 +697,24 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
         if not s.rb_local_deleted:
             assignments.setdefault(s.ContentID, {})[s.MyTagID] = s
 
+    by_path = {c.FolderPath: c for c in db.get_content() if c.FolderPath and not c.rb_local_deleted}
+
     results = []
     for change in queue:
         res = {"id": change.get("id"), "title": change["title"], "artist": change["artist"],
                "added": [], "removed": [], "createdTags": []}
+        if change.get("relocate"):
+            r = change["relocate"]
+            content = by_path.get(r["from"])
+            if content is None:
+                res["status"] = "not_found"
+            else:
+                content.FolderPath = r["to"]
+                content.FileNameL = Path(r["to"]).name
+                res["relocated"] = r
+                res["status"] = "applied"
+            results.append(res)
+            continue
         content = contents.get(track_key(change["title"], change["artist"]))
         if content is None:
             res["status"] = "not_found"

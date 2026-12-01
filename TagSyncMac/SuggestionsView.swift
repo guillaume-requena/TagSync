@@ -12,26 +12,34 @@ enum PanelTab: String, CaseIterable, Identifiable {
 struct RightPanel: View {
     @Binding var selection: Set<Track.ID>
     @AppStorage("panelTab") private var tab: PanelTab = .info
+    @AppStorage("showInspector") private var open = true
 
     var body: some View {
         HStack(spacing: 0) {
-            Group {
-                switch tab {
-                case .info: InspectorView(selection: selection)
-                case .suggestions: SuggestionsView(selection: $selection)
+            if open {
+                Group {
+                    switch tab {
+                    case .info: InspectorView(selection: selection)
+                    case .suggestions: SuggestionsView(selection: $selection)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Divider()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
             VStack(spacing: 6) {
                 ForEach(PanelTab.allCases) { t in
-                    Button { tab = t } label: {
+                    // Active icon again: close the panel. Another icon: open it on that tab.
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if open && tab == t { open = false } else { tab = t; open = true }
+                        }
+                    } label: {
                         Image(systemName: t.icon)
                             .font(.system(size: 15, weight: .medium))
                             .frame(width: 30, height: 30)
-                            .background(tab == t ? Color.accentColor.opacity(0.85) : .clear,
+                            .background(open && tab == t ? Color.accentColor.opacity(0.85) : .clear,
                                         in: RoundedRectangle(cornerRadius: 6))
-                            .foregroundStyle(tab == t ? .white : .secondary)
+                            .foregroundStyle(open && tab == t ? .white : .secondary)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -40,7 +48,7 @@ struct RightPanel: View {
                 Spacer()
             }
             .padding(.vertical, 10)
-            .frame(width: 40)
+            .frame(width: 40)     // icons centred in their column
         }
     }
 }

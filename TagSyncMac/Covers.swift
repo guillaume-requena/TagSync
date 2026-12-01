@@ -52,8 +52,10 @@ final class Covers {
     func lookup(_ track: Track) async {
         let id = track.id
         guard track.fileURL != nil, !rejected.contains(id), !notFound.contains(id), !searching.contains(id),
-              cached(track) == nil else { return }
-        if await Artwork.image(for: track) != nil { hasOwn.insert(id); return }   // the file already has one
+              !hasOwn.contains(id) else { return }
+        // The file already has one (maybe written since, outside the app): drop any cover found earlier.
+        if await Artwork.image(for: track) != nil { hasOwn.insert(id); forget(id); return }
+        guard cached(track) == nil else { return }
         searching.insert(id)
         defer { searching.remove(id) }
         // 1. Another copy of the same track in the library that has a cover (e.g. "X" vs "X (Original Mix)").
@@ -123,13 +125,17 @@ final class Covers {
         }
     }
 
+    private func forget(_ id: String) {
+        images[id] = nil
+        info[id] = nil
+        try? FileManager.default.removeItem(at: imageURL(id))
+        try? FileManager.default.removeItem(at: infoURL(id))
+    }
+
     /// Wrong cover: forget it and never look this track up again.
     func reject(_ track: Track) {
-        images[track.id] = nil
-        info[track.id] = nil
+        forget(track.id)
         rejected.insert(track.id)
-        try? FileManager.default.removeItem(at: imageURL(track.id))
-        try? FileManager.default.removeItem(at: infoURL(track.id))
         try? rejected.sorted().joined(separator: "\n")
             .write(to: dir.appendingPathComponent("rejected.txt"), atomically: true, encoding: .utf8)
     }

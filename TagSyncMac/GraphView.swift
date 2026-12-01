@@ -241,6 +241,7 @@ struct GraphView: View {
                     ContentUnavailableView(mode == .map ? "Aucun morceau tagué ici" : "Aucun morceau avec BPM et clé",
                                            systemImage: "chart.dots.scatter",
                                            description: Text("Change les filtres ou la playlist."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     PointsChart(mode: mode, points: points, domain: grouping.domain, range: grouping.range,
                                 labels: mode == .map ? (map?.labels ?? []) : [],
@@ -267,11 +268,15 @@ struct GraphView: View {
             if let m = scrollMonitor { NSEvent.removeMonitor(m) }
             scrollMonitor = nil
         }
-        .task(id: mapKey(tracks)) {
+        // The map is laid out from the whole playlist (not the search or filters), so it stays put
+        // while you type and filtered tracks show where they sit in it.
+        .task(id: mapKey(library.sourceTracks)) {
             guard mode == .map else { return }
             map = nil
-            let input = tracks
-            map = await Task.detached(priority: .userInitiated) { TagMap.compute(input) }.value
+            let input = library.sourceTracks
+            let result = await Task.detached(priority: .userInitiated) { TagMap.compute(input) }.value
+            guard !Task.isCancelled else { return }   // a newer layout is on its way
+            map = result
         }
     }
 

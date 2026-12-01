@@ -262,14 +262,7 @@ struct TrackTagView: View {
 
     // MARK: – Label section
 
-    static let knownLabels: [String] = [
-        "240 KM/H", "2FAST4YOU", "39 Records", "9FINITY", "Afterlife", "atöm", "AURA",
-        "Basement Beats", "Body Language Berlin", "Get In Line", "Grüv", "Harmony Rec.",
-        "HATE", "Hess Publica", "High Hoops", "HOMODROP", "Hot Meal Records",
-        "Kalahari Oyster Cult", "Lumière Noire", "Maricas Records", "Molekül", "Musa",
-        "Mutual Rytm", "Punctuality", "Ritmo Fatale", "Rotten City Records", "Step Ball Chain",
-        "TETE VIDE", "Zone"
-    ]
+    static let knownLabels: [String] = KnownLabels.all   // TagSyncMac/KnownLabels.swift
 
     var labelSection: some View {
         let fileLabel      = library.trackLabels[track.id] ?? ""

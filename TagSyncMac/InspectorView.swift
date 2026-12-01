@@ -24,8 +24,17 @@ struct InspectorView: View {
                         info("BPM", t.bpmText)
                         info("Clé", t.key)
                         info("Durée", t.durationText)
-                        editable("Genre", t.genre, .genre, t)
-                        editable("Label", t.label, .label, t)
+                        GridRow {
+                            Text("Genre").foregroundStyle(.secondary)
+                            ValuePicker(value: t.genre, options: library.genres) { library.set(.genre, $0, for: t.id) }
+                        }
+                        GridRow {
+                            Text("Label").foregroundStyle(.secondary)
+                            // Your labels (same list as the iPhone), plus the track's own if it isn't one of them.
+                            ValuePicker(value: t.label,
+                                        options: (KnownLabels.all.contains(t.label) || t.label.isEmpty ? [] : [t.label])
+                                                 + KnownLabels.all) { library.set(.label, $0, for: t.id) }
+                        }
                         editable("Album", t.album, .album, t)
                         info("Ajouté", t.addedDate)
                     }
@@ -162,6 +171,30 @@ struct CoverOffer: View {
 }
 
 /// Click to edit; Enter or leaving the field saves (empty = unchanged).
+/// Genre and label are picked from a list, so no near-duplicate spellings appear.
+struct ValuePicker: View {
+    let value: String
+    let options: [String]
+    var onPick: (String) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.self) { g in
+                Button { if g != value { onPick(g) } } label: {
+                    if g == value { Label(g, systemImage: "checkmark") } else { Text(g) }
+                }
+            }
+        } label: {
+            Text(value.isEmpty ? "—" : value)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .help("Choisis dans la liste · écrit dans Rekordbox à sa fermeture")
+    }
+}
+
 struct EditableValue: View {
     let value: String
     var onCommit: (String) -> Void

@@ -7,12 +7,13 @@ struct ContentView: View {
     @AppStorage("displayMode") private var mode: DisplayMode = .list
 
     var body: some View {
-        // The player sits under the split view, not over it, so nothing (graph dots) hides behind it.
-        VStack(spacing: 0) {
         NavigationSplitView {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 190, ideal: 230)
         } detail: {
+            // The player sits under the content, not over it, so nothing (graph dots) hides behind it.
+            // It lives in the detail column so the sidebar keeps the system's floating look.
+            VStack(spacing: 0) {
             HStack(spacing: 0) {
             VStack(spacing: 0) {
                 FilterBar()
@@ -36,12 +37,13 @@ struct ContentView: View {
                 }
             }
             // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
-            if showInspector {
-                Divider()
-                RightPanel(selection: $selection)
-                    .frame(width: 320)
-                    .transition(.move(edge: .trailing))
+            // The icon column stays; the panel itself opens and closes (toolbar button or its active icon).
+            Divider()
+            RightPanel(selection: $selection)
+                .frame(width: showInspector ? 320 : 40)
             }
+            Divider()
+            PlayerBar()
             }
             .navigationTitle(library.sourceTitle)
             .navigationSubtitle(subtitle)
@@ -72,15 +74,13 @@ struct ContentView: View {
                 }
             }
         }
-        PlayerBar()
-        }
         .task {
             // Don't start with the cursor blinking in the BPM "min" field (first text field of the window).
             try? await Task.sleep(for: .milliseconds(200))
             NSApp.keyWindow?.makeFirstResponder(nil)
         }
         .onChange(of: library.source) { _, _ in selection = [] }
-        .frame(minWidth: 900, minHeight: 500)
+        .frame(minWidth: 1020, minHeight: 500)   // narrower: toolbar buttons fall into the » menu
     }
 
     private var subtitle: String {
@@ -135,9 +135,36 @@ extension View {
 
 private struct WindowCentered: ViewModifier {
     @State private var pad: CGFloat = 0      // > 0: space on the right, pushing the view left
+    /// When the window is too narrow, the toolbar can't give the room asked for and the item
+    /// would keep jumping: after a few tries we settle on the best spot found for this width.
+    @State private var width: CGFloat = 0
+    @State private var tries = 0
+    @State private var best: (pad: CGFloat, error: CGFloat) = (0, .infinity)
+    @State private var noRoomAt: CGFloat?
+
     func body(content: Content) -> some View {
         content
-            .background(CentreProbe { error in
+            .background(CentreProbe(onLost: {
+                // Pushed into the toolbar's » menu (window too narrow): give the room back.
+                // Don't push it again at this width, or it would keep going in and out.
+                if pad != 0 { pad = 0; noRoomAt = width }
+                tries = 0; best = (0, .infinity)
+            }) { error, windowWidth in
+                if windowWidth != width {
+                    // Wider than where it didn't fit: it may fit again. Narrower: start from the plain slot.
+                    if let n = noRoomAt, windowWidth > n + 20 { noRoomAt = nil }
+                    width = windowWidth; tries = 0; best = (pad, .infinity)
+                }
+                if let n = noRoomAt, windowWidth <= n + 20 { if pad != 0 { pad = 0 }; return }
+                if abs(error) < abs(best.error) { best = (pad, error) }
+                guard abs(error) >= 1 else { return }
+                if tries >= 6 {
+                    if pad != best.pad { pad = best.pad; return }
+                    // Settled, but the toolbar changed around us (e.g. the sync button's text): try again.
+                    guard abs(error - best.error) > 2 else { return }
+                    tries = 0; best = (pad, error)
+                }
+                tries += 1
                 // The item stays centred in its slot, so growing it by 2·e on one side moves us by e.
                 let next = min(max(pad - 2 * error, -800), 800)
                 if abs(next - pad) >= 1 { pad = next }
@@ -148,19 +175,21 @@ private struct WindowCentered: ViewModifier {
 }
 
 private struct CentreProbe: NSViewRepresentable {
-    let onError: (CGFloat) -> Void
+    var onLost: () -> Void
+    let onError: (CGFloat, CGFloat) -> Void
     func makeNSView(context: Context) -> ProbeView { ProbeView() }
-    func updateNSView(_ v: ProbeView, context: Context) { v.onError = onError }
+    func updateNSView(_ v: ProbeView, context: Context) { v.onError = onError; v.onLost = onLost }
 
     final class ProbeView: NSView {
-        var onError: ((CGFloat) -> Void)?
+        var onError: ((CGFloat, CGFloat) -> Void)?
+        var onLost: (() -> Void)?
         private var timer: Timer?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             timer?.invalidate()
             timer = nil
-            guard window != nil else { return }
+            guard window != nil else { onLost?(); return }
             // Toolbar items are moved around without telling their content: check a few times a second.
             timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.measure() }
@@ -168,10 +197,10 @@ private struct CentreProbe: NSViewRepresentable {
         }
 
         private func measure() {
-            guard let window, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else { return }
+            guard let window, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else { onLost?(); return }
             // In full screen the toolbar has its own window, as wide as the screen.
             let error = window.frame.width / 2 - convert(bounds, to: nil).midX
-            if abs(error) >= 1 { onError?(error.rounded()) }
+            onError?(error.rounded(), window.frame.width)
         }
 
         deinit { timer?.invalidate() }

@@ -49,6 +49,8 @@
 		M014 /* Waveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = N014 /* Waveform.swift */; };
 		M015 /* SuggestionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N015 /* SuggestionsView.swift */; };
 		M016 /* Covers.swift in Sources */ = {isa = PBXBuildFile; fileRef = N016 /* Covers.swift */; };
+		M017 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
+		A099 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
 		M013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N013 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -98,6 +100,7 @@
 		N014 /* Waveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Waveform.swift; sourceTree = "<group>"; };
 		N015 /* SuggestionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionsView.swift; sourceTree = "<group>"; };
 		N016 /* Covers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Covers.swift; sourceTree = "<group>"; };
+		N017 /* KnownLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownLabels.swift; sourceTree = "<group>"; };
 		N013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -205,6 +208,7 @@
 				N014 /* Waveform.swift */,
 				N015 /* SuggestionsView.swift */,
 				N016 /* Covers.swift */,
+				N017 /* KnownLabels.swift */,
 				N013 /* Assets.xcassets */,
 			);
 			path = TagSyncMac;
@@ -327,6 +331,7 @@
 				A007 /* TrackListView.swift in Sources */,
 				A008 /* TrackRowView.swift in Sources */,
 				A009 /* TrackTagView.swift in Sources */,
+				A099 /* KnownLabels.swift in Sources */,
 				A010 /* ExportView.swift in Sources */,
 				A014 /* PlayerController.swift in Sources */,
 				A015 /* MainTabView.swift in Sources */,
@@ -365,6 +370,7 @@
 				M014 /* Waveform.swift in Sources */,
 				M015 /* SuggestionsView.swift in Sources */,
 				M016 /* Covers.swift in Sources */,
+				M017 /* KnownLabels.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
