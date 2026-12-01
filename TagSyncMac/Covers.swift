@@ -23,7 +23,9 @@ final class Covers {
     private let dir: URL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/TagSync/covers", isDirectory: true)
     private var rejected: Set<String>
-    private var notFound: Set<String> = []
+    private(set) var notFound: Set<String> = []
+    /// Tracks whose file already has a cover (nothing to look for).
+    private(set) var hasOwn: Set<String> = []
 
     private init() {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -49,7 +51,7 @@ final class Covers {
         let id = track.id
         guard track.fileURL != nil, !rejected.contains(id), !notFound.contains(id), !searching.contains(id),
               cached(track) == nil else { return }
-        if await Artwork.image(for: track) != nil { return }      // the file already has one
+        if await Artwork.image(for: track) != nil { hasOwn.insert(id); return }   // the file already has one
         searching.insert(id)
         defer { searching.remove(id) }
         guard let (data, found) = await Self.search(artist: track.artist, title: track.title),
@@ -58,6 +60,11 @@ final class Covers {
         try? JSONEncoder().encode(found).write(to: infoURL(id))
         images[id] = img
         info[id] = found
+    }
+
+    func retry(_ track: Track) async {
+        notFound.remove(track.id)
+        await lookup(track)
     }
 
     /// Writes the found cover into the MP3 (through the bridge).
@@ -92,7 +99,8 @@ final class Covers {
         let cleanTitle = clean(title)
         let query = "\(mainArtist(artist)) \(cleanTitle)"
         if let hit = await deezer(query, artist: artist, title: title) { return hit }
-        return await itunes(query, artist: artist, title: title)
+        if let hit = await itunes(query, artist: artist, title: title) { return hit }
+        return await bandcamp(query, artist: artist, title: title)
     }
 
     private nonisolated static func deezer(_ q: String, artist: String, title: String) async -> (Data, Found)? {
@@ -128,6 +136,30 @@ final class Covers {
               let url = URL(string: s), let (img, _) = try? await URLSession.shared.data(from: url),
               img.count > 1000 else { return nil }
         return (img, Found(source: "iTunes", artist: best.artistName ?? "", title: best.trackName ?? ""))
+    }
+
+    /// Bandcamp's own search box API (no key). On compilations the track is named "Artist - Title".
+    private nonisolated static func bandcamp(_ q: String, artist: String, title: String) async -> (Data, Found)? {
+        var req = URLRequest(url: URL(string: "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["search_text": q, "search_filter": "t",
+                                                                    "full_page": false])
+        struct Reply: Decodable { let auto: Auto; struct Auto: Decodable { let results: [Item] } }
+        struct Item: Decodable { let name: String; let band_name: String?; let art_id: Int? }
+        guard let (d, _) = try? await URLSession.shared.data(for: req),
+              let reply = try? JSONDecoder().decode(Reply.self, from: d) else { return nil }
+        for item in reply.auto.results {
+            guard let art = item.art_id else { continue }
+            let parts = item.name.components(separatedBy: " - ")
+            let (a, t) = parts.count >= 2 ? (parts[0], parts.dropFirst().joined(separator: " - "))
+                                          : (item.band_name ?? "", item.name)
+            guard matches(a, t, artist: artist, title: title),
+                  let url = URL(string: "https://f4.bcbits.com/img/a\(art)_16.jpg"),
+                  let (img, _) = try? await URLSession.shared.data(from: url), img.count > 1000 else { continue }
+            return (img, Found(source: "Bandcamp", artist: a, title: t))
+        }
+        return nil
     }
 
     // MARK: – Matching: the found song must really be ours

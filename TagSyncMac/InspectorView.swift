@@ -91,10 +91,20 @@ struct CoverOffer: View {
 
     var body: some View {
         let id = track.id
+        Group {
         if covers.searching.contains(id) {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
-                Text("Recherche de la pochette…")
+                Text("Recherche de la pochette (Deezer, iTunes, Bandcamp)…")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        } else if covers.notFound.contains(id) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                Text("Pas de pochette trouvée (ni Deezer, ni iTunes, ni Bandcamp).")
+                Spacer(minLength: 0)
+                Button("Réessayer") { Task { await covers.retry(track) } }
+                    .controlSize(.small)
             }
             .font(.caption).foregroundStyle(.secondary)
         } else if covers.written.contains(id) {
@@ -127,5 +137,8 @@ struct CoverOffer: View {
                 }
             }
         }
+        }
+        // Selecting a track is enough: no need to play it for the search to start.
+        .task(id: id) { await covers.lookup(track) }
     }
 }
