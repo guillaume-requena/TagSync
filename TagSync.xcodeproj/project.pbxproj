@@ -53,6 +53,8 @@
 		M016 /* Covers.swift in Sources */ = {isa = PBXBuildFile; fileRef = N016 /* Covers.swift */; };
 		M017 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
 		M018 /* QueueView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N018 /* QueueView.swift */; };
+		M023 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N023 /* SettingsView.swift */; };
+		M024 /* TagWarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = N024 /* TagWarnings.swift */; };
 		M019 /* AddToSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = N019 /* AddToSet.swift */; };
 		M020 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = N020 /* Theme.swift */; };
 		M021 /* BrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N021 /* BrowseView.swift */; };
@@ -109,6 +111,8 @@
 		N016 /* Covers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Covers.swift; sourceTree = "<group>"; };
 		N017 /* KnownLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnownLabels.swift; sourceTree = "<group>"; };
 		N018 /* QueueView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueueView.swift; sourceTree = "<group>"; };
+		N023 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		N024 /* TagWarnings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagWarnings.swift; sourceTree = "<group>"; };
 		N019 /* AddToSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToSet.swift; sourceTree = "<group>"; };
 		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		N021 /* BrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseView.swift; sourceTree = "<group>"; };
@@ -222,6 +226,8 @@
 				N016 /* Covers.swift */,
 				N017 /* KnownLabels.swift */,
 				N018 /* QueueView.swift */,
+				N023 /* SettingsView.swift */,
+				N024 /* TagWarnings.swift */,
 				N019 /* AddToSet.swift */,
 				N020 /* Theme.swift */,
 				N021 /* BrowseView.swift */,
@@ -390,6 +396,8 @@
 				M016 /* Covers.swift in Sources */,
 				M017 /* KnownLabels.swift in Sources */,
 				M018 /* QueueView.swift in Sources */,
+				M023 /* SettingsView.swift in Sources */,
+				M024 /* TagWarnings.swift in Sources */,
 				M019 /* AddToSet.swift in Sources */,
 				M020 /* Theme.swift in Sources */,
 				M021 /* BrowseView.swift in Sources */,

@@ -395,6 +395,51 @@ class PlaylistStore: ObservableObject {
         }
     }
 
+    // MARK: – Re-linking (iOS gave tracks new IDs)
+
+    /// IDs used by any playlist, deleted ones included.
+    var referencedIDs: Set<String> {
+        Set((playlists + deletedRekordboxPlaylists).flatMap { $0.trackIDs + $0.rekordboxTrackIDs })
+    }
+
+    func relink(_ moves: [String: String]) {
+        func moved(_ ids: [String]) -> [String] {
+            var seen = Set<String>()
+            return ids.map { moves[$0] ?? $0 }.filter { seen.insert($0).inserted }
+        }
+        for i in playlists.indices {
+            playlists[i].trackIDs          = moved(playlists[i].trackIDs)
+            playlists[i].rekordboxTrackIDs = moved(playlists[i].rekordboxTrackIDs)
+        }
+        for i in deletedRekordboxPlaylists.indices {
+            deletedRekordboxPlaylists[i].trackIDs          = moved(deletedRekordboxPlaylists[i].trackIDs)
+            deletedRekordboxPlaylists[i].rekordboxTrackIDs = moved(deletedRekordboxPlaylists[i].rekordboxTrackIDs)
+        }
+        save()
+        saveDeleted()
+    }
+
+    /// Copy the playlist files to Documents/Backups/. Keeps the last 20 of each.
+    /// False only when there was something to copy and it failed.
+    func backup(reason: String) -> Bool {
+        let fm  = FileManager.default
+        let dir = fileURL.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+        for url in [fileURL, deletedFileURL] where fm.fileExists(atPath: url.path) {
+            let base = url.deletingPathExtension().lastPathComponent
+            let dest = dir.appendingPathComponent("\(base).\(stamp).\(reason).json")
+            do { if !fm.fileExists(atPath: dest.path) { try fm.copyItem(at: url, to: dest) } } catch {
+                print("[PlaylistStore] Backup failed: \(error)"); return false
+            }
+            let all = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix(base + ".") }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for old in all.dropLast(20) { try? fm.removeItem(at: old) }
+        }
+        return true
+    }
+
     // MARK: – Persistence
 
     private func saveDeleted() {

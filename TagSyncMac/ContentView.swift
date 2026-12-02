@@ -42,6 +42,16 @@ struct ContentView: View {
                     ContentUnavailableView("Choisis dans la liste", systemImage: kind.icon,
                                            description: Text("Ses morceaux s'afficheront ici."))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if library.visibleTracks.isEmpty, case let hidden = library.sourceTracks.count, hidden > 0 {
+                    // Tracks exist here but the filters (often « Compatible » from the playing track) hide them all.
+                    ContentUnavailableView {
+                        Label("Masqué par les filtres", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text("\(hidden) morceau\(hidden > 1 ? "x" : "") ici, aucun ne correspond aux filtres actifs.")
+                    } actions: {
+                        Button("Effacer les filtres") { library.clearFilters() }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if mode == .list {
                     TrackTableView(selection: $selection)
                 } else {

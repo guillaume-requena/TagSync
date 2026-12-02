@@ -1,9 +1,11 @@
+import AudioToolbox
 import SwiftUI
 
 struct InspectorView: View {
     let selection: Set<Track.ID>
     var library = Library.shared
     @State private var newTag: [TagCategory: String] = [:]
+    @State private var audio: AudioFileInfo?
 
     var player = Player.shared
 
@@ -46,8 +48,24 @@ struct InspectorView: View {
                         }
                         editable("Album", t.album, .album, t)
                         info("Ajouté", t.addedDate)
+                        info("Bitrate", audio?.bitrateText ?? "")
+                        info("Sample rate", audio?.sampleRateText ?? "")
                     }
                     .font(.callout)
+                    .task(id: t.path) {
+                        audio = nil
+                        let read = await AudioFileInfo.read(t.path)
+                        if !Task.isCancelled { audio = read }
+                    }
+
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t.path)])
+                    } label: {
+                        Label("Afficher dans le Finder", systemImage: "folder")
+                    }
+                    .controlSize(.small)
+                    .disabled(!t.playable)
+                    .help(t.path)
 
                     HStack {
                         Text("Note").foregroundStyle(.secondary)
@@ -106,6 +124,31 @@ struct InspectorView: View {
                 Text(value).textSelection(.enabled)
             }
         }
+    }
+}
+
+/// Bitrate and sample rate, read from the audio file itself.
+struct AudioFileInfo: Sendable {
+    let bitrate: Int        // bit/s, 0 if unknown
+    let sampleRate: Double  // Hz, 0 if unknown
+
+    var bitrateText: String { bitrate > 0 ? "\(Int((Double(bitrate) / 1000).rounded())) kbps" : "" }
+    var sampleRateText: String { sampleRate > 0 ? "\(Int(sampleRate)) Hz" : "" }
+
+    /// nil when there is no local file (streaming track, file moved).
+    @concurrent nonisolated static func read(_ path: String) async -> AudioFileInfo? {
+        guard path.hasPrefix("/") else { return nil }
+        var opened: AudioFileID?
+        guard AudioFileOpenURL(URL(fileURLWithPath: path) as CFURL, .readPermission, 0, &opened) == noErr,
+              let file = opened else { return nil }
+        defer { AudioFileClose(file) }
+        var format = AudioStreamBasicDescription()
+        var size = UInt32(MemoryLayout.size(ofValue: format))
+        let okFormat = AudioFileGetProperty(file, kAudioFilePropertyDataFormat, &size, &format) == noErr
+        var rate: UInt32 = 0
+        size = UInt32(MemoryLayout.size(ofValue: rate))
+        let okRate = AudioFileGetProperty(file, kAudioFilePropertyBitRate, &size, &rate) == noErr
+        return AudioFileInfo(bitrate: okRate ? Int(rate) : 0, sampleRate: okFormat ? format.mSampleRate : 0)
     }
 }
 

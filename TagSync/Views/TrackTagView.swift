@@ -11,6 +11,7 @@ struct TrackTagView: View {
     @State private var newTagName = ""
     @State private var showGenrePicker  = false
     @State private var showLabelPicker  = false
+    @State private var showSync         = false
 
     var body: some View {
         ScrollView {
@@ -19,6 +20,15 @@ struct TrackTagView: View {
                 ratingSection
                 genreSection
                 labelSection
+                if tagDefs.isEmpty {
+                    Button { showSync = true } label: {
+                        Label("Sync to load your Rekordbox tags", systemImage: "arrow.triangle.2.circlepath")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.horizontal)
+                    .padding(.top, 20)
+                }
                 ForEach(tagDefs.categories) { category in
                     TagSectionView(
                         category: category,
@@ -32,6 +42,7 @@ struct TrackTagView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(track.title)
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showSync) { SyncView() }
         .alert("Add custom tag", isPresented: Binding(
             get: { addingToCategoryID != nil },
             set: { if !$0 { addingToCategoryID = nil } }
@@ -600,7 +611,7 @@ struct TagSectionView: View {
                 let isCustom = tagDefs.isCustom(tag, inCategoryID: category.id)
                 TagRowView(tag: tag, state: state, isCustom: isCustom,
                            onDelete: isCustom ? { tagDefs.removeCustomTag(tag, fromCategoryID: category.id) } : nil) {
-                    if category.id == "energy" {
+                    if category.single {
                         tagStore.toggleExclusive(tag: tag, inCategory: category.id, forTrack: trackID)
                     } else {
                         tagStore.toggle(tag: tag, inCategory: category.id, forTrack: trackID)

@@ -3,11 +3,11 @@
 enum KnownLabels {
     static let all: [String] = [
         "240 KM/H", "2FAST4YOU", "39 Records", "9FINITY", "Afterlife", "atöm", "AURA",
-        "Basement Beats", "Body Language Berlin", "Get In Line", "Grüv", "Harmony Rec.",
-        "HATE", "Hess Publica", "High Hoops", "HOMODROP", "Hot Meal Records",
-        "Kalahari Oyster Cult", "Lumière Noire", "Maricas Records", "Molekül", "Musa",
-        "Mutual Rytm", "Punctuality", "Ritmo Fatale", "Rotten City Records", "Step Ball Chain",
-        "TETE VIDE", "Zone"
+        "Basement Beats", "Body Language Berlin", "COR", "Get In Line", "Grüv", "Harmony Rec.",
+        "HATE", "Hess Publica", "Hessle Audio", "High Hoops", "HOMODROP", "Hot Meal Records",
+        "Kalahari Oyster Cult", "Lumière Noire", "Maricas Records", "Molekül", "Monnom Black",
+        "Musa", "Mutual Rytm", "Punctuality", "Ritmo Fatale", "Rotten City Records",
+        "Step Ball Chain", "TETE VIDE", "Zone"
     ]
 
     /// Label name → its logo in LabelLogos.xcassets (shared by both apps).

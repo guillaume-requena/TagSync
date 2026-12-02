@@ -140,7 +140,10 @@ class TagStore: ObservableObject {
     /// `safe`: never delete a phone tag because Rekordbox lacks it — keep it as a phone tag
     /// (so it gets pushed) instead. Used for the first bridge sync, when the phone's idea of
     /// "this tag came from Rekordbox" may be wrong (old CSV/marker workflow).
-    static func merge(rekordbox rawIncoming: TrackTags, into existing: TrackTags, safe: Bool = false) -> TrackTags {
+    /// `moved`: a section now shows another My Tag category (Mac setup), so Rekordbox's tags
+    /// follow it instead of staying in their old section too. Phone-made tags don't move.
+    static func merge(rekordbox rawIncoming: TrackTags, into existing: TrackTags, safe: Bool = false,
+                      moved: Bool = false) -> TrackTags {
         let incoming = rawIncoming.removingJunkTags()
         var merged = existing
 
@@ -157,6 +160,15 @@ class TagStore: ObservableObject {
         // Snapshot OLD rekordboxTags first so the "was previously removed by user" check is correct.
         let previousRBTags = merged.rekordboxTags
         merged.rekordboxTags = incoming.rekordboxTags.subtracting(pendingAll)
+
+        if moved {
+            let fromRekordbox = previousRBTags.intersection(incoming.rekordboxTags)
+            let active = merged.energy.union(merged.style).union(merged.components).union(merged.situation)
+            for cat in ["energy", "style", "components", "situation"] {
+                merged[cat].subtract(fromRekordbox.subtracting(incoming[cat]))
+                merged[cat].formUnion(incoming[cat].intersection(fromRekordbox).intersection(active))
+            }
+        }
 
         // Purge tags Rekordbox has since removed (only RB-originated ones) — unless safe mode,
         // where they stay active as phone tags.
@@ -194,17 +206,40 @@ class TagStore: ObservableObject {
         return merged
     }
 
+    // MARK: – Re-linking (iOS gave tracks new IDs)
+
+    /// Move tags to the new IDs. A track that already has tags under its new ID keeps them.
+    /// Returns the old IDs that couldn't move for that reason.
+    func relink(_ moves: [String: String]) -> Set<String> {
+        var kept = Set<String>()
+        for (old, new) in moves {
+            guard let t = tagMap[old] else { continue }
+            if tagMap[new] != nil { kept.insert(old); continue }
+            tagMap[new] = t
+            tagMap[old] = nil
+        }
+        save()
+        return kept
+    }
+
     // MARK: – Wi-Fi bridge
 
     /// Merge a /library payload from the bridge. Keys are "Title|||Artist" as in Rekordbox.
     /// Returns the number of phone tracks that were matched.
     @discardableResult
     func applyBridgeLibrary(_ library: [String: TrackTags], tracksByTitleArtist: [String: Track],
-                            safe: Bool) -> Int {
+                            safe: Bool, moved: Bool = false) -> Int {
         var matched = 0
         for (key, incoming) in library {
             guard let track = tracksByTitleArtist[key.lowercased()] else { continue }
-            let merged = Self.merge(rekordbox: incoming, into: tags(for: track.id), safe: safe)
+            let before = tags(for: track.id)
+            var merged = Self.merge(rekordbox: incoming, into: before, safe: safe, moved: moved)
+            // Label cleared in Rekordbox (e.g. a wrong label removed on the Mac): drop the phone's
+            // copy of that label too. A label the phone set itself (different value) stays.
+            if incoming.rekordboxLabel.isEmpty, !before.rekordboxLabel.isEmpty {
+                if merged.labelOverride == before.rekordboxLabel { merged.labelOverride = "" }
+                merged.rekordboxLabel = ""
+            }
             tagMap[track.id] = merged.hasPersistableData ? merged : nil
             matched += 1
         }
@@ -355,7 +390,8 @@ class TagStore: ObservableObject {
         // A tag is "phantom" if it is not in the predefined list AND not in
         // rekordboxTags (so it isn't a legitimate Rekordbox-sourced tag either).
         let phantomCleanupKey = "tagsync_phantomCleanup_v1"
-        if !UserDefaults.standard.bool(forKey: phantomCleanupKey) {
+        // (Skipped without a tag list: everything would look like a phantom.)
+        if !UserDefaults.standard.bool(forKey: phantomCleanupKey), !TagDefinitions.shared.isEmpty {
             let predefined = Set(TagDefinitions.shared.categories.flatMap(\.tags))
             var phantomDirty = false
             for (key, var tt) in tagMap {

@@ -37,9 +37,7 @@ struct TagSyncMacApp: App {
 
         // TagSync › Réglages… (⌘,)
         Settings {
-            Form { ThemeMenu().pickerStyle(.inline) }
-                .padding(20)
-                .frame(width: 280)
+            SettingsView()
         }
 
         MenuBarExtra {

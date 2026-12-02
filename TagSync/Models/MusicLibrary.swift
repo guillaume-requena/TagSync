@@ -268,13 +268,75 @@ class MusicLibrary: ObservableObject {
                 self?.genreNames         = sortedGenres
                 self?.warnings           = allWarnings
                 self?.isLoading          = false
+                // iOS can give every track a new ID (system update, re-sync): follow them first
+                TrackRefs.update(with: tracks)
+                // None of the stored tags belong to a current track (new IDs we had no reference
+                // for): get them back from Rekordbox without waiting for a manual sync.
+                let stored = TagStore.shared.tagMap
+                let tagsLost = !stored.isEmpty && !tracks.isEmpty
+                    && tracks.allSatisfy { stored[$0.id] == nil }
                 // Resolve any Rekordbox-imported "Title|||Artist" keys to persistent IDs
                 TagStore.shared.resolveImportedKeys(using: tracks)
                 // Import Rekordbox playlists if a fresh import file is present
                 PlaylistStore.shared.resolveImportedPlaylists(using: tracks)
                 // Read Publisher/Label from file metadata in the background
                 self?.loadFileLabels(mediaMap: mediaMap, tracks: tracks)
+                if tagsLost { Task { await BridgeClient.shared.recoverTags() } }
             }
         }
+    }
+}
+
+// MARK: – Track references
+
+/// Remembers the title + artist behind each track ID, so tags and playlists can follow
+/// their tracks when iOS changes the IDs.
+enum TrackRefs {
+    private static let fileURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("tagsync_track_refs.json")
+
+    static func key(_ title: String, _ artist: String) -> String {
+        "\(title.lowercased())|||\(artist.lowercased())"
+    }
+
+    /// Old ID → new ID, only for IDs that are gone and whose title + artist is exactly one track.
+    static func moves(refs: [String: String], current: [(id: String, key: String)],
+                      used: Set<String>) -> [String: String] {
+        let ids   = Set(current.map(\.id))
+        let byKey = Dictionary(grouping: current, by: \.key)
+        var out: [String: String] = [:]
+        for old in used where !ids.contains(old) {
+            if let key = refs[old], let hits = byKey[key], hits.count == 1 { out[old] = hits[0].id }
+        }
+        // Two old IDs for one track (former duplicates): can't tell whose tags win, leave both.
+        let targets = Dictionary(grouping: out.values, by: { $0 })
+        return out.filter { targets[$0.value]?.count == 1 }
+    }
+
+    static func update(with tracks: [Track]) {
+        guard !tracks.isEmpty else { return }
+        var refs: [String: String] = [:]
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            // Unreadable: leave the file alone rather than forget the old IDs.
+            guard let data = try? Data(contentsOf: fileURL),
+                  let saved = try? JSONDecoder().decode([String: String].self, from: data) else { return }
+            refs = saved
+        }
+        let tags = TagStore.shared, lists = PlaylistStore.shared
+        let current = tracks.map { (id: $0.id, key: key($0.title, $0.artist)) }
+        let inLists = lists.referencedIDs
+        // Skip moves with nothing left to do, or every launch would make a new backup.
+        let found = moves(refs: refs, current: current, used: Set(tags.tagMap.keys).union(inLists))
+            .filter { inLists.contains($0.key) || tags.tagMap[$0.value] == nil }
+        if !found.isEmpty {
+            guard tags.backup(reason: "before-relink") != nil || tags.tagMap.isEmpty,
+                  lists.backup(reason: "before-relink") else { return }
+            let kept = tags.relink(found)
+            lists.relink(found)
+            for old in found.keys where !kept.contains(old) { refs[old] = nil }
+            print("[TrackRefs] Re-linked \(found.count) track(s), \(kept.count) kept their existing tags")
+        }
+        for c in current { refs[c.id] = c.key }
+        if let data = try? JSONEncoder().encode(refs) { try? data.write(to: fileURL, options: .atomic) }
     }
 }

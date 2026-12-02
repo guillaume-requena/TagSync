@@ -29,6 +29,11 @@ data/bridge_token.txt):
     POST /playlists {"playlists": [{"name": str, "trackIds": [id, ...]}  |  {"name": str, "delete": true}]}
                     creates / replaces / deletes playlists inside the Rekordbox folder
                     "TagSync" (other playlists are never modified)
+    POST /tagdefs   {"op": "add"|"rename"|"merge"|"delete", "category": "style", "name": str, "to": str}
+                    | {"op": "section", "category": "style", "to": str}        rename the section
+                    | {"op": "assign", "category": "style", "to": rekordboxId} use another My Tag
+                    category for it (tag setup in the Mac app; TagSync setting, not in Rekordbox)
+                    | {"op": "single", "category": "energy", "on": bool}       one tag per track
     GET  /history   results of past applies
 
 Usage:
@@ -52,6 +57,8 @@ import subprocess
 import threading
 import time
 import uuid
+
+from sqlalchemy import inspect as sa_inspect
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -70,6 +77,7 @@ DATA_DIR = SCRIPT_DIR / "data"
 QUEUE_PATH = DATA_DIR / "bridge_queue.json"
 HISTORY_PATH = DATA_DIR / "bridge_history.json"
 TOKEN_PATH = DATA_DIR / "bridge_token.txt"
+SECTIONS_PATH = DATA_DIR / "tag_sections.json"
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 10
 APPLY_POLL_SECONDS = 10
@@ -77,16 +85,43 @@ APPLY_POLL_SECONDS = 10
 # Playlists written by TagSync live in this top-level Rekordbox folder; nothing else is touched.
 TAGSYNC_FOLDER = "TagSync"
 
-# TagSync category id ↔ Rekordbox My Tag category name
+# TagSync section id ↔ default Rekordbox My Tag category name. The setup (Mac app › Réglages ›
+# Tags) can point a section at any category; that choice is kept by Rekordbox id in
+# SECTIONS_PATH, so renaming a category doesn't break the link.
 CATEGORIES = {"energy": "Energy", "style": "Style", "components": "Components", "situation": "Situation"}
 
 
+def section_ids(my_tags) -> dict[str, str]:
+    """TagSync section id → Rekordbox category id: the saved choice, else the default name."""
+    roots = {str(t.ID): t.Name for t in my_tags if t.ParentID == "root"}
+    saved = read_json(SECTIONS_PATH, {})
+    out = {cat: str(saved[cat]) for cat in CATEGORIES if str(saved.get(cat)) in roots}
+    by_name = {n.lower(): i for i, n in roots.items() if i not in out.values()}
+    for cat, name in CATEGORIES.items():
+        if cat not in out and name.lower() in by_name:
+            out[cat] = by_name[name.lower()]
+    return out
+
+
+def single_sections() -> list[str]:
+    """Sections that take one tag per track (chosen in the Mac app; Energy by default)."""
+    saved = read_json(SECTIONS_PATH, {}).get("single")
+    return saved if isinstance(saved, list) else ["energy"]
+
+
+def save_sections(**values) -> None:
+    """Update tag_sections.json; a None value removes the entry."""
+    merged = {**read_json(SECTIONS_PATH, {}), **values}
+    write_json(SECTIONS_PATH, {k: v for k, v in merged.items() if v is not None})
+
+
 def set_data_dir(path: Path) -> None:
-    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR
+    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR, SECTIONS_PATH
     DATA_DIR = path
     QUEUE_PATH = DATA_DIR / "bridge_queue.json"
     HISTORY_PATH = DATA_DIR / "bridge_history.json"
     TOKEN_PATH = DATA_DIR / "bridge_token.txt"
+    SECTIONS_PATH = DATA_DIR / "tag_sections.json"
     BACKUP_DIR = DATA_DIR / "backups"
 
 
@@ -167,14 +202,14 @@ class Bridge:
                 finally:
                     db.close()
                 self._library_mtime = mtime
-            lib = overlay_pending(self._library_cache, self.pending())
+            lib = with_single(overlay_pending(self._library_cache, self.pending()))
             return {k: v for k, v in lib.items() if k != "tracks"}
 
     def tracks(self) -> dict:
         """Everything the Mac app needs, with pending changes already applied."""
         with self.lock:
             self.library()  # refresh the cache if master.db changed
-            lib = overlay_pending(self._library_cache, self.pending())
+            lib = with_single(overlay_pending(self._library_cache, self.pending()))
             tracks = []
             for t in lib["tracks"]:
                 entry = lib["tags"].get(f"{t['title']}|||{t['artist']}", {})
@@ -185,6 +220,8 @@ class Bridge:
                     row["album"] = entry["album"]
                 tracks.append(row)
             return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
+                    "sections": lib["sections"], "rekordboxCategories": lib["rekordboxCategories"],
+                    "renamedTags": lib["renamedTags"],
                     "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
     def write_artwork(self, track_id: str, image: bytes, album: str = "") -> dict:
@@ -280,7 +317,7 @@ class Bridge:
         """Same track, same field, different values from the phone and from the Mac."""
         sides: dict[str, dict[str, dict]] = {}
         for c in self.pending():
-            if c.get("kind") == "playlist":
+            if c.get("kind"):
                 continue
             side = sides.setdefault(self._track_key(c), {"mac": {}, "phone": {}})[c.get("source", "phone")]
             for f in self._FIELDS:
@@ -306,7 +343,7 @@ class Bridge:
         with self.lock:
             queue = []
             for c in self.pending():
-                if c.get("kind") != "playlist" and self._track_key(c) == key and c.get("source", "phone") == drop:
+                if not c.get("kind") and self._track_key(c) == key and c.get("source", "phone") == drop:
                     if field.startswith("tag:"):
                         _, cat, name = field.split(":", 2)
                         for lst in ("addTags", "removeTags"):
@@ -339,6 +376,46 @@ class Bridge:
             write_json(QUEUE_PATH, queue)
             return queue
 
+    # ── Tag setup ────────────────────────────────────────────────────────────
+
+    def enqueue_tagdef(self, op) -> list[dict]:
+        with self.lock:
+            lib = self.library()
+            clean = validate_tagdef(op, lib["sections"], lib["myTags"])
+            clean.update(id=str(uuid.uuid4()), receivedAt=iso_now())
+            queue = self.pending() + [clean]
+            write_json(QUEUE_PATH, queue)
+            return queue
+
+    def assign_section(self, cat: str, rekordbox_id: str) -> dict:
+        """Point a section at one of this Rekordbox's My Tag categories. Nothing is written to
+        Rekordbox. If another section used that category, the two swap."""
+        with self.lock:
+            lib = self.library()
+            if cat not in CATEGORIES or rekordbox_id not in {c["id"] for c in lib["rekordboxCategories"]}:
+                raise BadRequest("unknown section or Rekordbox category")
+            if any(q.get("kind") == "tagdef" or q.get("addTags") or q.get("removeTags") for q in self.pending()):
+                raise BadRequest("des changements de tags attendent d'être écrits : ferme Rekordbox d'abord")
+            ids = {c: s["rekordboxId"] for c, s in lib["sections"].items()}
+            other = next((c for c, i in ids.items() if i == rekordbox_id and c != cat), None)
+            if other:
+                if cat in ids:
+                    ids[other] = ids[cat]
+                else:
+                    del ids[other]
+            ids[cat] = rekordbox_id
+            save_sections(**{c: ids.get(c) for c in CATEGORIES})
+            self._library_cache = None
+            return self.library()["sections"]
+
+    def set_single(self, cat: str, on) -> dict:
+        """One tag per track in this section, or several. A TagSync setting: nothing in Rekordbox."""
+        with self.lock:
+            if cat not in CATEGORIES or not isinstance(on, bool):
+                raise BadRequest("unknown section")
+            save_sections(single=[c for c in CATEGORIES if (on if c == cat else c in single_sections())])
+            return self.library()["sections"]
+
     # ── Apply (write) ────────────────────────────────────────────────────────
 
     def apply(self) -> dict:
@@ -356,7 +433,7 @@ class Bridge:
             backup = backup_master_db(self.master_db_path())
             db = self.open_db()
             try:
-                results = apply_changes(db, [q for q in queue if q.get("kind") != "playlist"])
+                results = apply_in_order(db, [q for q in queue if q.get("kind") != "playlist"])
                 results += apply_playlists(db, [q for q in queue if q.get("kind") == "playlist"])
                 db.commit()
             except Exception as exc:  # leave the queue untouched on failure
@@ -441,15 +518,16 @@ def read_sections(db: Rekordbox6Database, content) -> dict:
 def build_library(db: Rekordbox6Database) -> dict:
     my_tags = list(db.get_my_tag())
     categories = {t.ID: t.Name for t in my_tags if t.ParentID == "root"}
-    cat_id_by_name = {v.lower(): k for k, v in categories.items()}
+    sections = section_ids(my_tags)
+    section_of = {i: cat for cat, i in sections.items()}
     value_by_id = {t.ID: t for t in my_tags if t.ParentID != "root"}
 
     # TagSync category id → ordered list of available tag values
     my_tag_catalog = {
         cat: [t.Name for t in sorted((v for v in value_by_id.values()
-                                      if v.ParentID == cat_id_by_name.get(name.lower())),
+                                      if str(v.ParentID) == sections.get(cat)),
                                      key=lambda v: v.Seq or 0)]
-        for cat, name in CATEGORIES.items()
+        for cat in CATEGORIES
     }
 
     tags_by_content: dict[str, list[DjmdMyTag]] = {}
@@ -484,8 +562,7 @@ def build_library(db: Rekordbox6Database) -> dict:
                  "genre": c.GenreName or "",
                  "label": c.LabelName or ""}
         for v in tags_by_content.get(c.ID, []):
-            cat_name = categories.get(v.ParentID, "").lower()
-            cat = next((k for k, n in CATEGORIES.items() if n.lower() == cat_name), None)
+            cat = section_of.get(str(v.ParentID))
             if cat and v.Name not in entry[cat]:
                 entry[cat].append(v.Name)
             if v.Name not in entry["rekordboxTags"]:
@@ -494,7 +571,12 @@ def build_library(db: Rekordbox6Database) -> dict:
 
     playlists = build_playlists(db, title_artist_by_id)
     return {"version": VERSION, "generatedAt": iso_now(), "trackCount": len(tags),
-            "tags": tags, "playlists": playlists, "myTags": my_tag_catalog, "tracks": track_rows}
+            "tags": tags, "playlists": playlists, "myTags": my_tag_catalog, "tracks": track_rows,
+            "sections": {cat: {"name": categories.get(i, ""), "rekordboxId": i} for cat, i in sections.items()},
+            "renamedTags": [{"category": section_of[r["rekordboxId"]], "from": r["from"], "to": r["to"]}
+                            for r in read_json(SECTIONS_PATH, {}).get("renamed", [])
+                            if r["rekordboxId"] in section_of],
+            "rekordboxCategories": [{"id": str(i), "name": n} for i, n in categories.items()]}
 
 
 def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict]) -> list[dict]:
@@ -527,6 +609,39 @@ def build_playlists(db: Rekordbox6Database, title_artist_by_id: dict[str, dict])
     return result
 
 
+def overlay_tagdef(result: dict, tags: dict, op: dict) -> None:
+    """A pending tag / section definition change, as it will look once written."""
+    cat, names = op["category"], result["myTags"].setdefault(op["category"], [])
+    if op["op"] == "section":
+        result["sections"].setdefault(cat, {})["name"] = op["to"]
+    elif op["op"] == "add":
+        if op["name"].lower() not in (n.lower() for n in names):
+            names.append(op["name"])
+    else:
+        new = [op["to"]] if op["op"] in ("rename", "merge") else []
+
+        def replaced(values: list) -> list:
+            return list(dict.fromkeys(x for n in values for x in (new if n == op["name"] else [n])))
+
+        result["myTags"][cat] = replaced(names)
+        for key, entry in tags.items():
+            if op["name"] not in (entry.get(cat) or []):
+                continue
+            entry = copy.deepcopy(entry)
+            entry[cat] = replaced(entry[cat])
+            # rekordboxTags is flat: the name may also exist in another section.
+            if not any(op["name"] in entry[c] for c in CATEGORIES):
+                entry["rekordboxTags"] = [n for n in entry["rekordboxTags"] if n != op["name"]]
+            entry["rekordboxTags"] += [n for n in new if n not in entry["rekordboxTags"]]
+            tags[key] = entry
+
+
+def with_single(lib: dict) -> dict:
+    """Adds the one-tag-per-track setting to each section (read live: it isn't in Rekordbox)."""
+    single = single_sections()
+    return {**lib, "sections": {c: {**s, "single": c in single} for c, s in lib["sections"].items()}}
+
+
 def overlay_pending(library: dict, queue: list[dict]) -> dict:
     """Return the library as it will be once the queue is applied, so the phone sees
     a consistent state while changes wait for Rekordbox to close."""
@@ -556,7 +671,12 @@ def overlay_pending(library: dict, queue: list[dict]) -> dict:
         result["playlists"] = playlists
     tags = dict(library["tags"])
     index = {k.lower(): k for k in tags}
+    result["myTags"] = {c: list(v) for c, v in library["myTags"].items()}
+    result["sections"] = copy.deepcopy(library["sections"])
     for change in queue:
+        if change.get("kind") == "tagdef":
+            overlay_tagdef(result, tags, change)
+            continue
         key = index.get(f"{change['title']}|||{change['artist']}".lower())
         if key is None:
             continue
@@ -619,6 +739,14 @@ def validate_change(c) -> dict:
     for field in ("genre", "label", "album", "comment"):
         if c.get(field) is not None:
             out[field] = str(c[field]).strip()
+    # New title / artist (e.g. « Free DL » taken out of a title). The track is still found by
+    # its current title + artist; Music.app is renamed first so the phone keeps matching it.
+    if c.get("rename") is not None:
+        r = c["rename"] or {}
+        new_title, new_artist = str(r.get("title") or "").strip(), str(r.get("artist") or "").strip()
+        if not new_title and not new_artist:
+            raise BadRequest("rename needs a 'title' or an 'artist'")
+        out["rename"] = {"title": new_title, "artist": new_artist}
     # Who made the change: the Mac app says so, everything else is the phone.
     out["source"] = "mac" if c.get("source") == "mac" else "phone"
     # A file that moved on disk (e.g. Music re-sorted it into its album folder).
@@ -682,10 +810,128 @@ def apply_playlists(db: Rekordbox6Database, ops: list[dict]) -> list[dict]:
     return results
 
 
+def validate_tagdef(o, sections: dict, catalog: dict) -> dict:
+    """`catalog` / `sections`: current state, pending changes included."""
+    if not isinstance(o, dict) or o.get("op") not in ("add", "rename", "merge", "delete", "section"):
+        raise BadRequest("op must be add, rename, merge, delete or section")
+    cat, name, to = str(o.get("category") or ""), str(o.get("name") or "").strip(), str(o.get("to") or "").strip()
+    if cat not in CATEGORIES:
+        raise BadRequest(f"unknown section {cat!r}")
+    if cat not in sections:
+        raise BadRequest("choisis d'abord une catégorie Rekordbox pour cette section")
+    op, existing = o["op"], catalog.get(cat, [])
+    out = {"kind": "tagdef", "op": op, "category": cat, "source": "mac"}
+    if op == "section":
+        if not to:
+            raise BadRequest("il faut un nom de section")
+        if any(s.get("name", "").lower() == to.lower() for c, s in sections.items() if c != cat):
+            raise BadRequest(f"une autre section s'appelle déjà « {to} »")
+        return {**out, "to": to}
+    if op == "add":
+        new = name
+    else:
+        if name not in existing:
+            raise BadRequest(f"pas de tag « {name} » dans cette section")
+        new = to
+    if op == "merge":
+        if to not in existing or to == name:
+            raise BadRequest(f"pas d'autre tag « {to} » dans cette section")
+    elif op != "delete":
+        if not new or is_junk_tag(new):
+            raise BadRequest("il faut un nom de tag (pas un lien)")
+        if any(n.lower() == new.lower() for n in existing if not (op == "rename" and n == name)):
+            raise BadRequest(f"le tag « {new} » existe déjà dans cette section")
+    return {**out, "name": name, **({"to": to} if op in ("rename", "merge") else {})}
+
+
+def apply_tagdef(db: Rekordbox6Database, op: dict) -> dict:
+    my_tags = [t for t in db.get_my_tag() if not t.rb_local_deleted]
+    res = {"id": op.get("id"), "kind": "tagdef", "op": op["op"], "category": op["category"],
+           "name": op.get("name"), "to": op.get("to"), "status": "applied"}
+    cat_id = section_ids(my_tags).get(op["category"])
+    def find(name: str):
+        values = [t for t in my_tags if cat_id and str(t.ParentID) == cat_id]
+        return next((t for t in values if t.Name == name),     # « Dark » and « dark » can both exist
+                    next((t for t in values if t.Name.lower() == name.lower()), None))
+
+    row = (next((t for t in my_tags if str(t.ID) == cat_id), None) if op["op"] == "section"
+           else find(op["name"]))
+    target = find(op["to"]) if op["op"] == "merge" else None
+
+    def forget_renames(name: str) -> list[dict]:
+        return [r for r in read_json(SECTIONS_PATH, {}).get("renamed", [])
+                if not (r["rekordboxId"] == cat_id and r["from"].lower() == name.lower())]
+
+    if op["op"] == "add":
+        save_sections(renamed=forget_renames(op["name"]))      # brought back on purpose
+        if cat_id is None:
+            res["status"] = "not_found"
+        elif row is None:
+            create_tag_value(db, op["name"], cat_id, my_tags)
+        return res
+    if row is None or (op["op"] == "merge" and (target is None or target is row)):
+        res["status"] = "not_found"
+        return res
+    if op["op"] == "section":
+        # Keep the link by id before the name stops matching the default one.
+        save_sections(**{op["category"]: str(row.ID)})
+        row.Name = op["to"]
+    elif op["op"] in ("rename", "merge"):
+        # Remembered so the Mac app can warn if the old name comes back (a phone that hadn't synced).
+        kept = [{**r, "to": op["to"]} if (r["rekordboxId"], r["to"]) == (cat_id, row.Name) else r
+                for r in forget_renames(op["name"]) if r["from"].lower() != op["to"].lower() or r["rekordboxId"] != cat_id]
+        if op["name"].lower() != op["to"].lower():
+            kept.append({"rekordboxId": cat_id, "from": row.Name, "to": op["to"]})
+        save_sections(renamed=kept[-200:])
+        if op["op"] == "rename":
+            row.Name = op["to"]
+        else:
+            # Tracks keep one tag: those that already have the target just lose the duplicate.
+            links = db.get_my_tag_songs().all()
+            have = {s.ContentID for s in links if s.MyTagID == target.ID and not s.rb_local_deleted}
+            songs = [s for s in links if s.MyTagID == row.ID]
+            for song in songs:
+                if song.rb_local_deleted or song.ContentID in have:
+                    db.delete(song)
+                else:
+                    song.MyTagID = target.ID
+                    have.add(song.ContentID)
+            db.flush()
+            db.delete(row)
+            res["tracks"] = len(songs)
+    else:
+        songs = [s for s in db.get_my_tag_songs() if s.MyTagID == row.ID]
+        for song in songs:
+            db.delete(song)
+        db.flush()
+        db.delete(row)
+        res["tracks"] = len(songs)
+    db.flush()
+    return res
+
+
+def apply_in_order(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
+    """Track edits and tag definition changes, in the order they were made: an edit queued
+    before a rename still uses the old name."""
+    results, run = [], []
+    for q in queue:
+        if q.get("kind") == "tagdef":
+            if run:
+                results += apply_changes(db, run)
+                db.flush()
+                run = []
+            results.append(apply_tagdef(db, q))
+        else:
+            run.append(q)
+    if run:
+        results += apply_changes(db, run)
+    return results
+
+
 def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
     my_tags = list(db.get_my_tag())
-    cat_ids = {t.Name.lower(): t.ID for t in my_tags if t.ParentID == "root"}
-    value_ids = {(t.ParentID, t.Name.lower()): t.ID for t in my_tags if t.ParentID != "root"}
+    cat_ids = section_ids(my_tags)
+    value_ids = {(str(t.ParentID), t.Name.lower()): t.ID for t in my_tags if t.ParentID != "root"}
 
     contents = {}
     for c in db.get_content():
@@ -732,10 +978,10 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
         current = assignments.setdefault(content.ID, {})
 
         for tag in change.get("addTags", []):
-            cat_id = cat_ids.get(CATEGORIES[tag["category"]].lower())
+            cat_id = cat_ids.get(tag["category"])
             if cat_id is None:
                 cat_id = create_category(db, CATEGORIES[tag["category"]], my_tags)
-                cat_ids[CATEGORIES[tag["category"]].lower()] = cat_id
+                cat_ids[tag["category"]] = cat_id
             vkey = (cat_id, tag["name"].lower())
             if vkey not in value_ids:
                 value_ids[vkey] = create_tag_value(db, tag["name"], cat_id, my_tags)
@@ -752,11 +998,15 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
                 res["added"].append(tag["name"])
 
         for tag in change.get("removeTags", []):
-            cat_id = cat_ids.get(CATEGORIES[tag["category"]].lower())
+            cat_id = cat_ids.get(tag["category"])
             tag_id = value_ids.get((cat_id, tag["name"].lower()))
             row = current.pop(tag_id, None) if tag_id else None
             if row is not None:
-                db.delete(row)
+                if sa_inspect(row).pending:
+                    # Added earlier in this same batch (tag added then removed): just drop it.
+                    db.session.expunge(row)
+                else:
+                    db.delete(row)
                 res["removed"].append(tag["name"])
 
         if "rating" in change and int(content.Rating or 0) != change["rating"]:
@@ -790,6 +1040,20 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
             # "" clears it (e.g. a store's "Visit https://…" left in the file's tags).
             res["comment"] = {"from": content.Commnt or "", "to": change["comment"]}
             content.Commnt = change["comment"]
+
+        if change.get("rename"):
+            r = change["rename"]
+            before = {"title": content.Title or "", "artist": content.ArtistName or ""}
+            if r["title"] and r["title"] != (content.Title or ""):
+                content.Title = r["title"]
+            if r["artist"] and r["artist"] != (content.ArtistName or ""):
+                artist = db.get_artist(Name=r["artist"]).first() or db.add_artist(r["artist"])
+                content.ArtistID = artist.ID
+            after = {"title": r["title"] or before["title"], "artist": r["artist"] or before["artist"]}
+            if after != before:
+                res["renamed"] = {"from": before, "to": after}
+                # Later changes in the same batch may already use the new name.
+                contents.setdefault(track_key(after["title"], after["artist"]), content)
 
         wanted = {k: change[k] for k in ("rating", "genre", "label") if change.get(k)}
         if wanted:
@@ -829,7 +1093,10 @@ def new_my_tag(id_: str, name: str, parent: str, seq: int, attribute: int) -> Dj
 
 def summarise(results: list[dict], music: dict | None = None) -> str:
     lists = [r for r in results if r.get("kind") == "playlist"]
-    results = [r for r in results if r.get("kind") != "playlist"]
+    defs = [r for r in results if r.get("kind") == "tagdef"]
+    results = [r for r in results if not r.get("kind")]
+    if defs and not results:
+        return f"{len(defs)} tag definition(s) changed" + (f"; {len(lists)} playlist(s) written" if lists else "")
     applied = [r for r in results if r.get("status") == "applied"]
     missing = [r for r in results if r.get("status") == "not_found"]
     added = sum(len(r["added"]) for r in applied)
@@ -837,10 +1104,13 @@ def summarise(results: list[dict], music: dict | None = None) -> str:
     ratings = sum(1 for r in applied if "rating" in r)
     genres = sum(1 for r in applied if "genre" in r)
     labels = sum(1 for r in applied if "label" in r)
+    renamed = sum(1 for r in applied if "renamed" in r)
     if lists and not results:
         return f"{len(lists)} playlist(s) written"
     return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
-            f"{ratings} rating(s), {genres} genre(s), {labels} label(s); {len(missing)} not found"
+            f"{ratings} rating(s), {genres} genre(s), {labels} label(s)"
+            + (f", {renamed} renamed" if renamed else "")
+            + f"; {len(missing)} not found"
             + (f"; {len(lists)} playlist(s) written" if lists else "")
             + music_summary(music))
 
@@ -1056,6 +1326,16 @@ def make_handler(bridge: Bridge, token: str):
                     queue = bridge.enqueue_playlists(ops)
                     return self.send_json(202, {"queued": len(ops), "pending": len(queue),
                                                 "rekordboxRunning": rekordbox_running()})
+                if path == "/tagdefs":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if isinstance(body, dict) and body.get("op") == "assign":
+                        return self.send_json(200, {"sections": bridge.assign_section(
+                            str(body.get("category")), str(body.get("to")))})
+                    if isinstance(body, dict) and body.get("op") == "single":
+                        return self.send_json(200, {"sections": bridge.set_single(
+                            str(body.get("category")), body.get("on"))})
+                    return self.send_json(202, {"pending": len(bridge.enqueue_tagdef(body))})
                 if path == "/conflicts/resolve":
                     length = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(length) or b"{}")

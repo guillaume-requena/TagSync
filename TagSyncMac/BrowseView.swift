@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 
 /// Left column of Artistes / Albums / Genres / Labels: pick one, its tracks show on the right.
 struct BrowseColumn: View {
@@ -48,11 +49,13 @@ private struct BrowseRow: View {
     var body: some View {
         HStack(spacing: 10) {
             switch kind {
-            case .albums, .artists:
+            case .artists:
+                ArtistPhoto(name: group.id, size: 34)
+            case .albums:
                 if let t = group.tracks.first {
-                    ArtworkView(track: t, iconSize: 12, corner: kind == .artists ? 17 : 4)
+                    ArtworkView(track: t, iconSize: 12, corner: 4)
                         .frame(width: 34, height: 34)
-                        .clipShape(kind == .artists ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 4)))
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
             case .labels:
                 LabelLogo(name: group.id, size: 30)
@@ -104,5 +107,45 @@ struct LabelLogo: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.2))
+    }
+}
+
+/// An artist's photo (fetched by fetch_artist_photos.py from Deezer), or a plain person icon.
+struct ArtistPhoto: View {
+    let name: String
+    var size: CGFloat = 34
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Color.secondary.opacity(0.15)
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.45))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .task(id: name) { image = ArtistPhotos.image(for: name) }
+    }
+}
+
+/// ~/Library/Application Support/TagSync/artists/<sha1 of the lowercased artist>.jpg
+enum ArtistPhotos {
+    private static let folder = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/TagSync/artists", isDirectory: true)
+    @MainActor private static var cache: [String: NSImage] = [:]
+
+    @MainActor static func image(for artist: String) -> NSImage? {
+        let key = artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        if let hit = cache[key] { return hit }
+        let hash = Insecure.SHA1.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard let image = NSImage(contentsOf: folder.appendingPathComponent("\(hash).jpg")) else { return nil }
+        cache[key] = image
+        return image
     }
 }

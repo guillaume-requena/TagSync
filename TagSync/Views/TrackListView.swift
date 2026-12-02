@@ -84,6 +84,37 @@ struct TagFilterButton: View {
     }
 }
 
+// MARK: – Playlist filter (all → in a playlist → in none, like the tag filter)
+
+enum PlaylistFilterMode: Equatable { case all, inPlaylist, outside }
+
+struct PlaylistFilterButton: View {
+    @Binding var mode: PlaylistFilterMode
+    let onChanged: () -> Void
+
+    private var icon: String { mode == .outside ? "tray" : "music.note.list" }
+    private var color: Color {
+        switch mode {
+        case .all:        return .white
+        case .inPlaylist: return .accentColor
+        case .outside:    return .orange
+        }
+    }
+
+    var body: some View {
+        Button {
+            switch mode {
+            case .all:        mode = .inPlaylist
+            case .inPlaylist: mode = .outside
+            case .outside:    mode = .all
+            }
+            onChanged()
+        } label: {
+            Image(systemName: icon).foregroundColor(color)
+        }
+    }
+}
+
 // MARK: – Stale-result guard (class so mutations don't trigger re-renders)
 
 private final class RecomputeVersionBox: ObservableObject {
@@ -108,13 +139,14 @@ struct TrackListContent: View {
 
     @ObservedObject private var tagStore = TagStore.shared
     @ObservedObject private var player   = PlayerController.shared
+    @ObservedObject private var playlistStore = PlaylistStore.shared
 
     @State private var searchText            = ""
     @State private var tagFilter: TagFilterMode  = .all
+    @State private var playlistFilter: PlaylistFilterMode = .all
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
     @State private var filterTags:   Set<String> = []
-    @State private var showExportSheet       = false
     @State private var showChangesSheet      = false
     @State private var showSyncSheet         = false
     @State private var sortOrder: TrackSortOrder = .bpm
@@ -143,6 +175,8 @@ struct TrackListContent: View {
         let total      = cachedSorted.count
         let tagged     = cachedSorted.filter { !tagStore.tags(for: $0.id).isEmpty }.count
         let isFiltered = total < tracks.count
+        if playlistFilter == .outside { return "\(total) track\(total == 1 ? "" : "s") in no playlist" }
+        if playlistFilter == .inPlaylist && tagFilter == .all { return "\(total) track\(total == 1 ? "" : "s") in playlists" }
         switch tagFilter {
         case .tagged:   return "\(total) tagged track\(total == 1 ? "" : "s")"
         case .untagged: return "\(total) untagged track\(total == 1 ? "" : "s")"
@@ -244,6 +278,7 @@ struct TrackListContent: View {
                 HStack(spacing: 12) {
                     LibraryWarningButton()
                     TagFilterButton(tagFilter: $tagFilter, onChanged: { recompute() })
+                    PlaylistFilterButton(mode: $playlistFilter, onChanged: { recompute() })
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -293,15 +328,11 @@ struct TrackListContent: View {
                     Button { showChangesSheet = true } label: {
                         Image(systemName: "list.bullet.clipboard")
                     }
-                    Button { showExportSheet = true } label: {
-                        Image(systemName: "square.and.arrow.up")
-                    }
                 }
             }
         }
         .sheet(isPresented: $showChangesSheet) { ChangesView() }
         .sheet(isPresented: $showSyncSheet) { SyncView() }
-        .sheet(isPresented: $showExportSheet) { ExportView(tracks: tracks) }
         .sheet(item: $tagSheetTrack)      { track in NavigationView { TrackTagView(track: track) } }
         .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -316,6 +347,9 @@ struct TrackListContent: View {
         .onAppear        { recompute(thenScroll: true) }
         .onChange(of: tracks.count)    { _ in recompute() }
         .onChange(of: searchText)      { _ in recompute() }
+        .onChange(of: playlistStore.playlists.reduce(0) { $0 + $1.trackIDs.count }) { _ in
+            if playlistFilter != .all { recompute() }
+        }
         .onChange(of: sortOrder)       { _ in recompute(thenScroll: true) }
         .onChange(of: player.isActive) { active in
             if !active && filterKeyCompat { filterKeyCompat = false; recompute() }
@@ -327,6 +361,9 @@ struct TrackListContent: View {
     private func recompute(thenScroll: Bool = false) {
         let currentTracks     = tracks
         let currentTagFilter  = tagFilter
+        let currentPlaylistFilter = playlistFilter
+        let placedIDs: Set<String> = currentPlaylistFilter == .all
+            ? [] : Set(playlistStore.playlists.flatMap(\.trackIDs))
         let currentKeyCompat  = filterKeyCompat
         let currentPlayingKey = nowPlayingCamelotKey
         let currentGenres     = filterGenres
@@ -359,6 +396,12 @@ struct TrackListContent: View {
             case .all:      break
             case .tagged:   result = result.filter {  taggedIDs.contains($0.id) }
             case .untagged: result = result.filter { !taggedIDs.contains($0.id) }
+            }
+
+            switch currentPlaylistFilter {
+            case .all:        break
+            case .inPlaylist: result = result.filter {  placedIDs.contains($0.id) }
+            case .outside:    result = result.filter { !placedIDs.contains($0.id) }
             }
 
             if currentKeyCompat, let pk = currentPlayingKey {

@@ -4,6 +4,7 @@ import Observation
 enum Source: Hashable {
     case library            // « Morceaux »: every track
     case recent             // « Ajouts récents »
+    case unplaced           // « Hors playlists »: in no playlist (so not on the USB key)
     case browse(BrowseKind) // Artistes, Albums, Genres, Labels
     case playlist(String)   // Playlist.id
 }
@@ -107,6 +108,12 @@ final class Library {
                 tags[cat] = names
             }
             myTags = tags
+            let known = feed.sections ?? [:]
+            TagSections.shared.info = Dictionary(uniqueKeysWithValues: TagCategory.allCases.compactMap { c in
+                known[c.rawValue].map { (c, $0) } })
+            TagSections.shared.categories = feed.rekordboxCategories ?? []
+            TagSections.shared.renamed = feed.renamedTags ?? []
+            requiredTags.formIntersection(tags.values.joined())   // a renamed or deleted tag would hide everything
             loadedOnce = true
             errorMessage = nil
             if case .playlist(let id) = source, playlist(id) == nil { source = .library }
@@ -148,6 +155,7 @@ final class Library {
         switch source {
         case .library: "Morceaux"
         case .recent: "Ajouts récents"
+        case .unplaced: "Hors playlists"
         case .browse(let k): browseSelection[k].map { $0.isEmpty ? k.noneTitle : $0 } ?? k.title
         case .playlist: currentPlaylist?.name ?? "Bibliothèque"
         }
@@ -165,14 +173,23 @@ final class Library {
             return tracks
         case .recent:
             return Array(tracks.sorted { $0.addedAt > $1.addedAt }.prefix(Self.recentCount))
+        case .unplaced:
+            return unplacedTracks
         case .browse(let k):
             guard let v = browseSelection[k] else { return [] }
             return tracks.filter { k.value(of: $0) == v }
         }
     }
 
+    /// Tracks in no playlist at all (Rekordbox playlists and sets), newest first.
+    var unplacedTracks: [Track] {
+        let placed = Set(playlists.flatMap(\.trackIds))
+        return tracks.filter { !placed.contains($0.id) }.sorted { $0.addedAt > $1.addedAt }
+    }
+
     /// Artists, albums, genres or labels, A → Z (the "none" group last).
     func groups(_ kind: BrowseKind) -> [BrowseGroup] {
+        // Exactly the artist field, as on the decks: no splitting, no names taken from titles.
         let byValue = Dictionary(grouping: tracks, by: kind.value(of:))
         return byValue.map { BrowseGroup(id: $0.key, tracks: $0.value) }.sorted { a, b in
             if a.id.isEmpty != b.id.isEmpty { return !a.id.isEmpty }
@@ -252,7 +269,14 @@ final class Library {
         var change = BridgeAPI.Change(title: t.title, artist: t.artist)
         let ref = BridgeAPI.TagRef(category: category.rawValue, name: name)
         if let i = tags.firstIndex(of: name) { tags.remove(at: i); change.removeTags = [ref] }
-        else { tags.append(name); change.addTags = [ref] }
+        else {
+            if TagSections.shared.info[category]?.single == true {     // one tag per track here
+                change.removeTags = tags.map { .init(category: category.rawValue, name: $0) }
+                tags = []
+            }
+            tags.append(name)
+            change.addTags = [ref]
+        }
         t.setTags(tags, for: category)
         update(t)
         push([change])
@@ -262,6 +286,15 @@ final class Library {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, !(myTags[category] ?? []).contains(n) else { return }
         myTags[category, default: []].append(n)
+    }
+
+    /// A change made in Réglages › Tags. Returns the reason if the bridge refused it.
+    func changeTags(_ op: BridgeAPI.TagOp) async -> String? {
+        do { try await BridgeAPI.send(op) }
+        catch BridgeError.http(_, let msg) { return msg }
+        catch { return error.localizedDescription }
+        await refresh()
+        return nil
     }
 
     private func update(_ t: Track) {

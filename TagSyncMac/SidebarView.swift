@@ -65,6 +65,9 @@ struct SidebarView: View {
                     .tag(Source.browse(.genres))
                 Label(BrowseKind.labels.title, systemImage: BrowseKind.labels.icon)
                     .tag(Source.browse(.labels))
+                Label("Hors playlists", systemImage: "tray")
+                    .badge(library.unplacedTracks.count)
+                    .tag(Source.unplaced)
             }
 
             Section {

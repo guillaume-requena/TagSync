@@ -47,6 +47,9 @@ struct BridgeLibrary: Decodable {
     let tags: [String: TrackTags]
     let playlists: [Playlist]
     let myTags: [String: [String]]
+    struct Section: Decodable { let name: String; var rekordboxId: String? = nil; var single: Bool? = nil }
+    /// Tag sections and their Rekordbox names (absent with an older bridge).
+    let sections: [String: Section]?
 }
 
 enum BridgeError: LocalizedError {
@@ -198,6 +201,18 @@ final class BridgeClient: ObservableObject {
         TagStore.shared.bridgeChanges(tracks: MusicLibrary.shared.tracks)
     }
 
+    /// Pull everything back after iOS changed the track IDs. Nothing to send in that state:
+    /// no current track has any stored data. Retried at the next launch if the Mac is away.
+    func recoverTags() async {
+        startDiscovery()
+        for _ in 0..<20 where address == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+        // A manual sync may have run meanwhile: then there is nothing left to recover.
+        let stored = TagStore.shared.tagMap
+        guard pendingChanges().isEmpty,
+              MusicLibrary.shared.tracks.allSatisfy({ stored[$0.id] == nil }) else { return }
+        await sync()
+    }
+
     /// Full sync: back up phone tags → (first time: safe pull) → push phone edits → pull Rekordbox.
     func sync() async {
         guard !isBusy else { return }
@@ -213,8 +228,9 @@ final class BridgeClient: ObservableObject {
 
         do {
             // 0. Never touch phone data without a copy.
-            guard tagStore.backup(reason: "before-sync") != nil || tagStore.tagMap.isEmpty else {
-                errorMessage = "Couldn't back up your tags — sync cancelled, nothing was changed."
+            guard tagStore.backup(reason: "before-sync") != nil || tagStore.tagMap.isEmpty,
+                  PlaylistStore.shared.backup(reason: "before-sync") else {
+                errorMessage = "Couldn't back up your tags and playlists — sync cancelled, nothing was changed."
                 return
             }
 
@@ -271,13 +287,12 @@ final class BridgeClient: ObservableObject {
         let lib  = try JSONDecoder().decode(BridgeLibrary.self, from: data)
         let library = MusicLibrary.shared
 
-        // Make every Rekordbox My Tag value available in the tag editor.
-        let defs = TagDefinitions.shared
-        for (cat, names) in lib.myTags { for name in names { defs.addCustomTag(name, toCategoryID: cat) } }
+        // The tag editor offers Rekordbox's sections and My Tags.
+        let moved = TagDefinitions.shared.update(tags: lib.myTags, sections: lib.sections)
 
         let matched = TagStore.shared.applyBridgeLibrary(lib.tags,
                                                          tracksByTitleArtist: library.tracksByTitleArtist,
-                                                         safe: safe)
+                                                         safe: safe, moved: moved)
 
         // Playlists: reuse the existing import path (it preserves phone-added tracks).
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

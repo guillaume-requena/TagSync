@@ -91,14 +91,33 @@ struct Track: Decodable, Identifiable, Hashable {
 enum TagCategory: String, CaseIterable, Identifiable {
     case energy, style, components, situation
     var id: String { rawValue }
+
+    /// Rekordbox's name for the section (French while it is still the default one).
     var title: String {
-        switch self {
-        case .energy: "Énergie"
-        case .style: "Style"
-        case .components: "Éléments"
-        case .situation: "Situation"
+        let (english, french) = switch self {
+        case .energy: ("Energy", "Énergie")
+        case .style: ("Style", "Style")
+        case .components: ("Components", "Éléments")
+        case .situation: ("Situation", "Situation")
         }
+        guard let name = TagSections.shared.info[self]?.name, !name.isEmpty, name != english else { return french }
+        return name
     }
+}
+
+/// Which Rekordbox My Tag category each tag section shows (Réglages › Tags).
+@Observable final class TagSections {
+    static let shared = TagSections()
+    struct Info: Decodable, Equatable {
+        let name: String
+        let rekordboxId: String
+        /// One tag per track in this section.
+        var single: Bool? = nil
+    }
+    struct Category: Decodable, Equatable, Identifiable { let id: String; let name: String }
+    var info: [TagCategory: Info] = [:]
+    var categories: [Category] = []
+    var renamed: [TagWarnings.Renamed] = []
 }
 
 struct Playlist: Decodable, Identifiable, Hashable {
@@ -133,6 +152,9 @@ struct TrackFeed: Decodable {
     let myTags: [String: [String]]
     let tagsyncFolder: String
     let pendingChanges: Int
+    var sections: [String: TagSections.Info]? = nil
+    var rekordboxCategories: [TagSections.Category]? = nil
+    var renamedTags: [TagWarnings.Renamed]? = nil
 }
 
 struct BridgeStatus: Decodable, Equatable {
@@ -275,6 +297,19 @@ enum BridgeAPI {
 
     static func send(changes: [Change]) async throws {
         _ = try await send("/changes", method: "POST", body: ["changes": changes])
+    }
+
+    /// Tag setup: add, rename or delete a tag, rename a section, or assign it a My Tag category.
+    struct TagOp: Encodable {
+        let op: String
+        let category: String
+        var name: String? = nil
+        var to: String? = nil
+        var on: Bool? = nil
+    }
+
+    static func send(_ op: TagOp) async throws {
+        _ = try await send("/tagdefs", method: "POST", body: op)
     }
 
     struct PlaylistOp: Encodable {
