@@ -20,12 +20,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var theme = Theme.shared
     private enum Pane: String, CaseIterable, Identifiable {
-        case appearance, tags, iphone
+        case appearance, tags, labels, iphone
         var id: String { rawValue }
         var title: String {
             switch self {
             case .appearance: "Apparence"
             case .tags: "Tags"
+            case .labels: "Labels"
             case .iphone: "iPhone"
             }
         }
@@ -92,6 +93,9 @@ struct SettingsView: View {
                     .padding(20)
                 case .tags:
                     TagSetupView()
+                case .labels:
+                    LabelsSetupView()
+                        .padding(20)
                 case .iphone:
                     PhoneSetupView()
                         .padding(20)
@@ -226,6 +230,81 @@ private struct SettingsHeader: View {
             Text(title).fontWeight(.semibold)
             VStack { Divider() }
         }
+    }
+}
+
+/// The user's labels: the list the label pickers offer, on the Mac and the iPhone.
+private struct LabelsSetupView: View {
+    var library = Library.shared
+    @State private var search = ""
+    @State private var newLabel = ""
+
+    private var shown: [String] {
+        search.isEmpty ? library.myLabels : library.myLabels.filter { $0.localizedCaseInsensitiveContains(search) }
+    }
+    /// Labels on tracks of the library that aren't in the list yet.
+    private var missing: [String] {
+        let mine = Set(library.myLabels.map { $0.lowercased() })
+        return library.labels.filter { !mine.contains($0.lowercased()) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsHeader("Mes labels")
+            Text("Les labels proposés quand tu choisis le label d'un morceau, ici et sur l'iPhone (à sa prochaine synchro). Rien n'est écrit dans Rekordbox.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                TextField("Nouveau label", text: $newLabel)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Ajouter", action: add)
+                    .disabled(newLabel.trimmingCharacters(in: .whitespaces).isEmpty)
+                Spacer(minLength: 16)
+                TextField("Rechercher", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 150)
+            }
+            List {
+                ForEach(shown, id: \.self) { name in
+                    HStack {
+                        Text(name)
+                        Spacer()
+                        Button {
+                            Task { await library.saveLabels(library.myLabels.filter { $0 != name }) }
+                        } label: {
+                            Image(systemName: "trash").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Retirer « \(name) » de la liste (les morceaux gardent leur label)")
+                    }
+                }
+            }
+            .listStyle(.bordered(alternatesRowBackgrounds: true))
+            .overlay {
+                if shown.isEmpty {
+                    Text(search.isEmpty ? "Aucun label" : "Aucun résultat").foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Text("\(library.myLabels.count) label\(library.myLabels.count > 1 ? "s" : "")")
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !missing.isEmpty {
+                    Button("Ajouter les labels de ma bibliothèque (\(missing.count))") {
+                        Task { await library.saveLabels(library.myLabels + missing) }
+                    }
+                    .help(missing.prefix(8).joined(separator: ", ") + (missing.count > 8 ? "…" : ""))
+                }
+            }
+        }
+    }
+
+    private func add() {
+        let name = newLabel.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        newLabel = ""
+        Task { await library.saveLabels(library.myLabels + [name]) }
     }
 }
 

@@ -41,10 +41,10 @@ struct InspectorView: View {
                         }
                         GridRow {
                             Text("Label").foregroundStyle(.secondary)
-                            // Your labels (same list as the iPhone), plus the track's own if it isn't one of them.
+                            // Your labels (Settings › Labels, same list as the iPhone), plus the track's own.
                             ValuePicker(value: t.label,
-                                        options: (KnownLabels.all.contains(t.label) || t.label.isEmpty ? [] : [t.label])
-                                                 + KnownLabels.all) { library.set(.label, $0, for: t.id) }
+                                        options: (library.myLabels.contains(t.label) || t.label.isEmpty ? [] : [t.label])
+                                                 + library.myLabels) { library.set(.label, $0, for: t.id) }
                         }
                         editable("Album", t.album, .album, t)
                         info("Ajouté", t.addedDate)

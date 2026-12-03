@@ -155,6 +155,8 @@ struct TrackFeed: Decodable {
     var sections: [String: TagSections.Info]? = nil
     var rekordboxCategories: [TagSections.Category]? = nil
     var renamedTags: [TagWarnings.Renamed]? = nil
+    /// The user's labels, offered by the label pickers (absent with an older bridge).
+    var labels: [String]? = nil
 }
 
 struct BridgeStatus: Decodable, Equatable {
@@ -320,6 +322,13 @@ enum BridgeAPI {
 
     static func send(_ op: TagOp) async throws {
         _ = try await send("/tagdefs", method: "POST", body: op)
+    }
+
+    /// Saves the user's list of labels (a setting: nothing is written to Rekordbox).
+    static func saveLabels(_ labels: [String]) async throws -> [String] {
+        struct Body: Codable { let labels: [String] }
+        let data = try await send("/labels", method: "POST", body: Body(labels: labels))
+        return try JSONDecoder().decode(Body.self, from: data).labels
     }
 
     struct PlaylistOp: Encodable {

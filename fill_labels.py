@@ -27,10 +27,11 @@ TOKEN = Path.home() / "Library/Application Support/TagSync/data/bridge_token.txt
 
 
 def known_labels() -> list[str]:
-    """Read the list straight from the iPhone app's source, so there is one list only."""
-    src = (ROOT / "TagSyncMac/KnownLabels.swift").read_text()
-    block = re.search(r"static let all: \[String\] = \[(.*?)\]", src, re.S).group(1)
-    return re.findall(r'"([^"]+)"', block)
+    """The user's labels, as chosen in the Mac app (Settings › Labels)."""
+    path = TOKEN.parent / "labels.json"
+    if not path.exists():
+        raise SystemExit("No label list yet: open TagSync on the Mac once (Settings › Labels).")
+    return json.loads(path.read_text())
 
 
 def matcher(labels: list[str]):

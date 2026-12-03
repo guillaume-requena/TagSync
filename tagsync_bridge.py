@@ -78,6 +78,7 @@ QUEUE_PATH = DATA_DIR / "bridge_queue.json"
 HISTORY_PATH = DATA_DIR / "bridge_history.json"
 TOKEN_PATH = DATA_DIR / "bridge_token.txt"
 SECTIONS_PATH = DATA_DIR / "tag_sections.json"
+LABELS_PATH = DATA_DIR / "labels.json"
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 10
 APPLY_POLL_SECONDS = 10
@@ -116,12 +117,13 @@ def save_sections(**values) -> None:
 
 
 def set_data_dir(path: Path) -> None:
-    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR, SECTIONS_PATH
+    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR, SECTIONS_PATH, LABELS_PATH
     DATA_DIR = path
     QUEUE_PATH = DATA_DIR / "bridge_queue.json"
     HISTORY_PATH = DATA_DIR / "bridge_history.json"
     TOKEN_PATH = DATA_DIR / "bridge_token.txt"
     SECTIONS_PATH = DATA_DIR / "tag_sections.json"
+    LABELS_PATH = DATA_DIR / "labels.json"
     BACKUP_DIR = DATA_DIR / "backups"
 
 
@@ -221,7 +223,7 @@ class Bridge:
                 tracks.append(row)
             return {"tracks": tracks, "playlists": lib["playlists"], "myTags": lib["myTags"],
                     "sections": lib["sections"], "rekordboxCategories": lib["rekordboxCategories"],
-                    "renamedTags": lib["renamedTags"],
+                    "renamedTags": lib["renamedTags"], "labels": lib["labels"],
                     "tagsyncFolder": TAGSYNC_FOLDER, "pendingChanges": len(self.pending())}
 
     def write_artwork(self, track_id: str, image: bytes, album: str = "") -> dict:
@@ -637,9 +639,31 @@ def overlay_tagdef(result: dict, tags: dict, op: dict) -> None:
 
 
 def with_single(lib: dict) -> dict:
-    """Adds the one-tag-per-track setting to each section (read live: it isn't in Rekordbox)."""
+    """Adds the settings that aren't in Rekordbox (read live): one tag per track for some
+    sections, and the user's own list of labels."""
     single = single_sections()
-    return {**lib, "sections": {c: {**s, "single": c in single} for c, s in lib["sections"].items()}}
+    return {**lib, "sections": {c: {**s, "single": c in single} for c, s in lib["sections"].items()},
+            "labels": label_list(lib)}
+
+
+def label_list(lib: dict) -> list[str]:
+    """The labels the pickers offer (Mac and iPhone). Until the user edits it in the Mac
+    settings: the labels already on their tracks."""
+    saved = read_json(LABELS_PATH, None)
+    if isinstance(saved, list):
+        return saved
+    return sorted({e["label"] for e in lib.get("tags", {}).values() if e.get("label")}, key=str.casefold)
+
+
+def save_labels(labels: list) -> list[str]:
+    clean: dict[str, str] = {}
+    for name in labels:
+        name = str(name).strip()
+        if name and name.casefold() not in clean:
+            clean[name.casefold()] = name
+    out = sorted(clean.values(), key=str.casefold)
+    write_json(LABELS_PATH, out)
+    return out
 
 
 def overlay_pending(library: dict, queue: list[dict]) -> dict:
@@ -1336,6 +1360,14 @@ def make_handler(bridge: Bridge, token: str):
                         return self.send_json(200, {"sections": bridge.set_single(
                             str(body.get("category")), body.get("on"))})
                     return self.send_json(202, {"pending": len(bridge.enqueue_tagdef(body))})
+                if path == "/labels":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    labels = body.get("labels") if isinstance(body, dict) else None
+                    if not isinstance(labels, list):
+                        raise BadRequest("body must be {\"labels\": [...]}")
+                    with bridge.lock:
+                        return self.send_json(200, {"labels": save_labels(labels)})
                 if path == "/conflicts/resolve":
                     length = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(length) or b"{}")

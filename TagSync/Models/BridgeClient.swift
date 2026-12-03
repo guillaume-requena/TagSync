@@ -50,6 +50,8 @@ struct BridgeLibrary: Decodable {
     struct Section: Decodable { let name: String; var rekordboxId: String? = nil; var single: Bool? = nil }
     /// Tag sections and their Rekordbox names (absent with an older bridge).
     let sections: [String: Section]?
+    /// The user's labels, chosen in the Mac settings (absent with an older bridge).
+    let labels: [String]?
 }
 
 enum BridgeError: LocalizedError {
@@ -289,6 +291,8 @@ final class BridgeClient: ObservableObject {
 
         // The tag editor offers Rekordbox's sections and My Tags.
         let moved = TagDefinitions.shared.update(tags: lib.myTags, sections: lib.sections)
+        // The label pickers offer the user's labels (Mac: Settings › Labels).
+        if let labels = lib.labels { TrackTagView.knownLabels = labels }
 
         let matched = TagStore.shared.applyBridgeLibrary(lib.tags,
                                                          tracksByTitleArtist: library.tracksByTitleArtist,

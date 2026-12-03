@@ -273,7 +273,13 @@ struct TrackTagView: View {
 
     // MARK: – Label section
 
-    static let knownLabels: [String] = KnownLabels.all   // TagSyncMac/KnownLabels.swift
+    /// The user's labels, received at each sync (chosen in the Mac app: Settings › Labels).
+    /// Before the first sync: the labels found in the phone's music files.
+    static var knownLabels: [String] = UserDefaults.standard.stringArray(forKey: "myLabels")
+        ?? Set(MusicLibrary.shared.trackLabels.values.filter { !$0.isEmpty })
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } {
+        didSet { UserDefaults.standard.set(knownLabels, forKey: "myLabels") }
+    }
 
     var labelSection: some View {
         let fileLabel      = library.trackLabels[track.id] ?? ""

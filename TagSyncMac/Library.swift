@@ -67,6 +67,13 @@ final class Library {
     private(set) var playlists: [Playlist] = []
     private(set) var myTags: [TagCategory: [String]] = [:]
     private(set) var tagsyncFolder = "TagSync"
+    /// The labels the pickers offer (Settings › Labels; the iPhone gets the same list).
+    private(set) var myLabels: [String] = []
+
+    func saveLabels(_ list: [String]) async {
+        do { myLabels = try await BridgeAPI.saveLabels(list) }
+        catch { errorMessage = error.localizedDescription }
+    }
     private(set) var status: BridgeStatus?
     private(set) var isLoading = false
     private(set) var loadedOnce = false
@@ -119,6 +126,7 @@ final class Library {
                 known[c.rawValue].map { (c, $0) } })
             TagSections.shared.categories = feed.rekordboxCategories ?? []
             TagSections.shared.renamed = feed.renamedTags ?? []
+            myLabels = feed.labels ?? labels
             requiredTags.formIntersection(tags.values.joined())   // a renamed or deleted tag would hide everything
             loadedOnce = true
             errorMessage = nil
