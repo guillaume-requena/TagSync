@@ -1424,7 +1424,7 @@ def main() -> None:
                              "to be written (0 = never)")
     parser.add_argument("--no-bonjour", action="store_true")
     parser.add_argument("--launchd", action="store_true",
-                        help="Started on demand by launchd (install_bridge.sh): use the socket it "
+                        help="Started on demand by launchd (TagSync.app or install_bridge.sh): use the socket it "
                              "hands over; launchd also does the Bonjour advert")
     args = parser.parse_args()
     if args.data_dir:
@@ -1489,6 +1489,10 @@ def main() -> None:
         server.server_close()
         if bonjour:
             bonjour.terminate()
+        # Stopped (TagSync updated, `launchctl bootout`, idle exit) while writing to Rekordbox:
+        # let that write finish, it's under the lock. launchd waits (ExitTimeOut in the plist).
+        with bridge.lock:
+            pass
 
 
 if __name__ == "__main__":
