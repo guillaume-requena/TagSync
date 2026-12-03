@@ -12,12 +12,15 @@ enum BridgeInstaller {
 
     enum Problem: LocalizedError {
         case noRekordbox
+        case notInApplications
         case launchctl(String)
 
         var errorDescription: String? {
             switch self {
             case .noRekordbox:
                 return "Rekordbox introuvable sur ce Mac. Installe Rekordbox 6 ou 7 et ouvre-le une fois pour créer ta bibliothèque, puis clique sur Réessayer."
+            case .notInApplications:
+                return "Glisse TagSync dans ton dossier Applications, puis ouvre-le depuis là (pas depuis le DMG ni Téléchargements)."
             case .launchctl(let msg):
                 return "Le pont TagSync n'a pas pu démarrer (\(msg))."
             }
@@ -45,6 +48,13 @@ enum BridgeInstaller {
         do { try await t.value } catch { task = nil; throw error }
     }
 
+    /// Opened straight from the DMG or from Downloads: macOS runs a temporary read-only copy
+    /// ("App Translocation") that disappears, so the bridge can't point at it.
+    static var runsFromTemporaryCopy: Bool {
+        let path = Bundle.main.bundlePath
+        return path.contains("/AppTranslocation/") || path.hasPrefix("/Volumes/")
+    }
+
     private static func install() throws {
         guard rekordboxFound else { throw Problem.noRekordbox }
         guard let res = Bundle.main.resourceURL else { return }
@@ -54,6 +64,12 @@ enum BridgeInstaller {
         // A build without the embedded Python (scripts/build_embedded_python.sh not run):
         // keep whatever install_bridge.sh set up.
         guard fm.isExecutableFile(atPath: python.path), fm.fileExists(atPath: script.path) else { return }
+        guard !runsFromTemporaryCopy else { throw Problem.notInApplications }
+        // Downloaded app: the bridge's Python is started by launchd, not by the user, so macOS
+        // would block it as an unknown download. The user already allowed the app itself.
+        for dir in ["python", "bridge"] {
+            _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", res.appendingPathComponent(dir).path])
+        }
 
         try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
         try fm.createDirectory(at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -102,8 +118,12 @@ enum BridgeInstaller {
     }
 
     private static func launchctl(_ args: [String]) -> (status: Int32, output: String) {
+        run("/bin/launchctl", args)
+    }
+
+    private static func run(_ tool: String, _ args: [String]) -> (status: Int32, output: String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        p.executableURL = URL(fileURLWithPath: tool)
         p.arguments = args
         let pipe = Pipe()
         p.standardOutput = pipe

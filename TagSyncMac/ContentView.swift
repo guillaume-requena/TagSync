@@ -28,7 +28,9 @@ struct ContentView: View {
                 Divider()
                 if let error = library.errorMessage, !library.loadedOnce {
                     ContentUnavailableView {
-                        if BridgeInstaller.rekordboxFound {
+                        if BridgeInstaller.runsFromTemporaryCopy {
+                            Label("Installe TagSync dans Applications", systemImage: "folder")
+                        } else if BridgeInstaller.rekordboxFound {
                             Label("Pont TagSync injoignable", systemImage: "exclamationmark.triangle")
                         } else {
                             Label("Rekordbox introuvable", systemImage: "externaldrive.badge.questionmark")
