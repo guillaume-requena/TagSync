@@ -205,7 +205,7 @@ enum BridgeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notInstalled:
-            return "Le pont TagSync n'est pas installé sur ce Mac. Lance ./install_bridge.sh dans le dossier du projet."
+            return "Le pont TagSync ne répond pas. Quitte et rouvre TagSync ; si ça continue, regarde ~/Library/Logs/TagSync/bridge.log."
         case .http(let code, let msg):
             return "Le pont a répondu \(code) : \(msg)"
         }
@@ -239,7 +239,14 @@ enum BridgeAPI {
         if !query.isEmpty { url.append(queryItems: query) }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = method
-        if auth { req.setValue(try token(), forHTTPHeaderField: "X-TagSync-Token") }
+        if auth {
+            if (try? token()) == nil {
+                // First start: the bridge creates its code when it starts, on the first connection.
+                _ = try? await send("/status", auth: false, timeout: 20)
+                for _ in 0..<20 where (try? token()) == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            }
+            req.setValue(try token(), forHTTPHeaderField: "X-TagSync-Token")
+        }
         if let body {
             req.httpBody = try JSONEncoder().encode(body)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")

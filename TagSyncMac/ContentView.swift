@@ -28,7 +28,11 @@ struct ContentView: View {
                 Divider()
                 if let error = library.errorMessage, !library.loadedOnce {
                     ContentUnavailableView {
-                        Label("Pont TagSync injoignable", systemImage: "exclamationmark.triangle")
+                        if BridgeInstaller.rekordboxFound {
+                            Label("Pont TagSync injoignable", systemImage: "exclamationmark.triangle")
+                        } else {
+                            Label("Rekordbox introuvable", systemImage: "externaldrive.badge.questionmark")
+                        }
                     } description: {
                         Text(error)
                     } actions: {

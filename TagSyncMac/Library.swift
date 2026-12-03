@@ -91,6 +91,11 @@ final class Library {
     // MARK: Loading
 
     func refresh() async {
+        // The bridge travels inside the app: set it up (once per launch) before talking to it.
+        do { try await BridgeInstaller.prepare() } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
         isLoading = true
         defer { isLoading = false }
         do {
