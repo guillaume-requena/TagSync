@@ -297,13 +297,20 @@
 			files = (
 			);
 			inputPaths = (
+				"$(PROJECT_DIR)/tagsync_bridge.py",
+				"$(PROJECT_DIR)/rekordbox_import_tags.py",
+				"$(PROJECT_DIR)/tagsync_to_itunes.py",
 			);
 			name = "Embed bridge and Python";
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bridge/tagsync_bridge.py",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bridge/rekordbox_import_tags.py",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bridge/tagsync_to_itunes.py",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/python/bin/python3.11",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# The bridge and the Python it runs on travel inside the app (see scripts/build_embedded_python.sh).\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$RES/bridge\"\ncp \"$PROJECT_DIR/tagsync_bridge.py\" \"$PROJECT_DIR/rekordbox_import_tags.py\" \"$PROJECT_DIR/tagsync_to_itunes.py\" \"$RES/bridge/\"\nif [ -x \"$PROJECT_DIR/build/embedded-python/python/bin/python3\" ]; then\n    rsync -a --delete \"$PROJECT_DIR/build/embedded-python/python/\" \"$RES/python/\"\nelse\n    echo \"warning: no embedded Python: run scripts/build_embedded_python.sh (the app will keep the bridge installed by install_bridge.sh)\"\nfi\n";
+			shellScript = "# The bridge and the Python it runs on travel inside the app (see scripts/build_embedded_python.sh).\nRES=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nmkdir -p \"$RES/bridge\"\ncp -p \"$PROJECT_DIR/tagsync_bridge.py\" \"$PROJECT_DIR/rekordbox_import_tags.py\" \"$PROJECT_DIR/tagsync_to_itunes.py\" \"$RES/bridge/\"\nif [ -x \"$PROJECT_DIR/build/embedded-python/python/bin/python3\" ]; then\n    rsync -a --delete \"$PROJECT_DIR/build/embedded-python/python/\" \"$RES/python/\"\nelse\n    echo \"warning: no embedded Python: run scripts/build_embedded_python.sh (the app will keep the bridge installed by install_bridge.sh)\"\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 /* End PBXShellScriptBuildPhase section */

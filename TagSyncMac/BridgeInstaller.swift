@@ -68,6 +68,8 @@ enum BridgeInstaller {
                 // Python's compiled files go here, not inside the app (that would break its signature).
                 "PYTHONPYCACHEPREFIX": home.appendingPathComponent("Library/Caches/TagSync/pycache").path,
                 "PYTHONNOUSERSITE": "1",
+                // Changes with the bridge's code, so an updated app restarts the bridge.
+                "TAGSYNC_BRIDGE_VERSION": bridgeVersion(script),
             ],
             "Sockets": ["Listener": ["SockServiceName": "8765", "SockFamily": "IPv4", "Bonjour": "tagsync"]],
             // Stopped while writing to Rekordbox: the bridge finishes the write first.
@@ -90,6 +92,13 @@ enum BridgeInstaller {
         }
         let boot = launchctl(["bootstrap", domain, plistURL.path])
         if boot.status != 0 { throw Problem.launchctl(boot.output.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+
+    private static func bridgeVersion(_ script: URL) -> String {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: script.path)
+        let size = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+        let date = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(size)-\(Int(date))"
     }
 
     private static func launchctl(_ args: [String]) -> (status: Int32, output: String) {
