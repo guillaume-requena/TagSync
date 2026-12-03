@@ -103,8 +103,10 @@ struct InspectorView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
-            ContentUnavailableView(selection.isEmpty ? "Aucun morceau sélectionné" : "\(selection.count) morceaux sélectionnés",
-                                   systemImage: "music.note")
+            PanelPlaceholder(icon: "music.note",
+                             title: selection.isEmpty ? "Aucun morceau sélectionné" : "\(selection.count) morceaux sélectionnés",
+                             text: selection.isEmpty ? "Lance ou sélectionne un morceau pour voir ses infos."
+                                                     : "Sélectionne un seul morceau pour voir ses infos.")
         }
     }
 

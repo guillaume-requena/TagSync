@@ -59,7 +59,7 @@ struct ContentView: View {
                 }
             }
             // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
-            // The icon column stays; the panel itself opens and closes (toolbar button or its active icon).
+            // The icon column stays; the panel itself opens and closes (click its active icon).
             Divider()
             RightPanel(selection: $selection)
                 .frame(width: showInspector ? 320 : 40)
@@ -98,9 +98,6 @@ struct ContentView: View {
                         Label("Recharger", systemImage: "arrow.clockwise")
                     }
                     .help("Relire la bibliothèque Rekordbox")
-                    Button { withAnimation(.easeInOut(duration: 0.2)) { showInspector.toggle() } } label: {
-                        Label("Infos", systemImage: "sidebar.trailing")
-                    }
                 }
             }
         }

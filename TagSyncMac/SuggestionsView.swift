@@ -19,6 +19,68 @@ enum PanelTab: String, CaseIterable, Identifiable {
         case .queue: "À suivre"
         }
     }
+    /// Opens the right panel on this tab, or closes it if it already shows it.
+    @MainActor func toggle() {
+        guard !Library.shared.showSettings else { return }
+        let d = UserDefaults.standard
+        let shown = d.object(forKey: "showInspector") as? Bool ?? true
+        withAnimation(.easeInOut(duration: 0.2)) {
+            if shown && (d.string(forKey: "panelTab") ?? "info") == rawValue {
+                d.set(false, forKey: "showInspector")
+            } else {
+                d.set(rawValue, forKey: "panelTab")
+                d.set(true, forKey: "showInspector")
+            }
+        }
+    }
+    /// With ⌘: Infos, Matching, Next. (⌘M takes over macOS's Minimise, on purpose.)
+    var shortcut: Character {
+        switch self {
+        case .info: "i"
+        case .suggestions: "m"
+        case .queue: "n"
+        }
+    }
+}
+
+/// What a tab of the right panel shows when it has no track. Icon, title and text each have a
+/// fixed place, so nothing moves when you go from one tab to another.
+struct PanelPlaceholder: View {
+    let icon: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 36))
+                .foregroundStyle(.tertiary)
+                .frame(height: 48)
+            Text(title)
+                .font(.title2.weight(.bold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(height: 26)
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(height: 54, alignment: .top)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// « Présentation » menu: one item per tab of the right panel, same effect as its icon.
+struct PanelCommands: View {
+    var body: some View {
+        ForEach(PanelTab.allCases) { t in
+            Button(t.title) { t.toggle() }
+            .keyboardShortcut(KeyEquivalent(t.shortcut), modifiers: .command)
+        }
+    }
 }
 
 struct RightPanel: View {
@@ -56,7 +118,7 @@ struct RightPanel: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(t.title)
+                    .help("\(t.title) (⌘\(t.shortcut.uppercased()))")
                 }
                 Spacer()
             }
@@ -190,8 +252,8 @@ struct SuggestionsView: View {
                 }
             }
         } else {
-            ContentUnavailableView("Rien en lecture", systemImage: "point.3.connected.trianglepath.dotted",
-                                   description: Text("Lance ou sélectionne un morceau pour voir ceux qui s'enchaînent bien avec."))
+            PanelPlaceholder(icon: PanelTab.suggestions.icon, title: "Rien en lecture",
+                             text: "Lance ou sélectionne un morceau pour voir ceux qui s'enchaînent bien avec.")
         }
     }
 

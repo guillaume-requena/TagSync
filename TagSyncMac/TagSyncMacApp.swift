@@ -29,7 +29,10 @@ struct TagSyncMacApp: App {
                 Button("Reculer de 30 s") { Player.shared.skip(-30) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             }
-            CommandGroup(after: .sidebar) { ThemeMenu() }
+            CommandGroup(after: .sidebar) {
+                PanelCommands()
+                ThemeMenu()
+            }
             CommandGroup(after: .newItem) {
                 Button("Recharger la bibliothèque") { Task { await library.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)

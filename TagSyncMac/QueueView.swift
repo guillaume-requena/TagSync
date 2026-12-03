@@ -10,8 +10,8 @@ struct QueueView: View {
         let added = player.upNext
         let rest = Array(player.listAfter.prefix(200))
         if player.current == nil && added.isEmpty {
-            ContentUnavailableView("Rien en lecture", systemImage: "list.bullet",
-                                   description: Text("Lance un morceau, ou clic droit › « Lire ensuite » / « Ajouter à la file »."))
+            PanelPlaceholder(icon: PanelTab.queue.icon, title: "Rien en lecture",
+                             text: "Lance un morceau, ou clic droit › « Lire ensuite » / « Ajouter à la file ».")
         } else {
             List {
                 if let now = player.current {
@@ -117,6 +117,12 @@ final class KeyboardFocus {
     func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            // macOS gives ⌘M back to Window › Minimize whatever the menus say, so it is caught first.
+            if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+               event.charactersIgnoringModifiers?.lowercased() == "m" {
+                MainActor.assumeIsolated { PanelTab.suggestions.toggle() }
+                return nil
+            }
             guard let self, event.keyCode == 48,                       // Tab (also ⇧Tab)
                   event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                   !(event.window?.firstResponder is NSText),          // typing in a field: normal Tab
