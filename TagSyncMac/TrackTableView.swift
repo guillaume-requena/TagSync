@@ -6,6 +6,7 @@ struct TrackTableView: View {
     @Binding var selection: Set<Track.ID>
     @AppStorage("playOnSelect") private var playOnSelect = true
     @State private var sortOrder: [KeyPathComparator<Track>] = []
+    @State private var bulk = BulkChange()
     @FocusState private var focused: Bool
     var keyboard = KeyboardFocus.shared
 
@@ -20,6 +21,7 @@ struct TrackTableView: View {
 
     var body: some View {
         let rows = self.rows
+        let generation = bulk.generation(for: rows)
         Table(of: Track.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("   Titre", value: \.title) { t in
                 Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
@@ -64,6 +66,10 @@ struct TrackTableView: View {
                     }
             }
         }
+        // A fresh table when many rows arrive at once (clearing a search, a big set): inserted
+        // into the live table, AppKit measures every new row and builds them all, which froze
+        // the app for minutes and kept thousands of rows alive after.
+        .id(generation)
         .contextMenu(forSelectionType: Track.ID.self) { ids in
             contextMenu(for: ids, rows: rows)
         } primaryAction: { ids in
@@ -202,6 +208,21 @@ struct RatingView: View {
                     .onTapGesture { onSet(n == rating ? 0 : n) }
             }
         }
+    }
+}
+
+/// Bumps a counter when the rows change by a lot, so the table is rebuilt instead of diffed.
+private final class BulkChange {
+    private var ids: Set<Track.ID> = []
+    private var count = 0
+
+    func generation(for rows: [Track]) -> Int {
+        let new = Set(rows.map(\.id))
+        if new != ids {
+            if new.subtracting(ids).count > 100 { count += 1 }
+            ids = new
+        }
+        return count
     }
 }
 
