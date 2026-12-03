@@ -1,5 +1,6 @@
 import Foundation
 import MediaPlayer
+import UIKit
 
 /// Manages playback state (who is playing, play/pause).
 /// Does NOT publish progress/time — see PlaybackProgress for that.
@@ -18,6 +19,8 @@ class PlayerController: ObservableObject {
 
     /// The canonical ordered list the user is browsing (used to resume after Up Next).
     private var baseQueue: [Track] = []
+    /// IDs of the queue actually handed to the system player (to rebuild it after a relaunch).
+    private var playerQueueIDs: [String] = []
 
     private init() {
         player.beginGeneratingPlaybackNotifications()
@@ -27,6 +30,10 @@ class PlayerController: ObservableObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(nowPlayingItemChanged),
             name: .MPMusicPlayerControllerNowPlayingItemDidChange, object: player)
+        // Leaving the app: remember where we are, in case iOS ends the app while it's away.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(saveState),
+            name: UIApplication.didEnterBackgroundNotification, object: nil)
     }
 
     deinit {
@@ -39,10 +46,12 @@ class PlayerController: ObservableObject {
     func addToUpNext(_ track: Track) {
         guard !upNextQueue.contains(where: { $0.id == track.id }) else { return }
         upNextQueue.append(track)
+        saveState()
     }
 
     func removeFromUpNext(at offsets: IndexSet) {
         upNextQueue.remove(atOffsets: offsets)
+        saveState()
     }
 
     // MARK: – Playback
@@ -77,6 +86,7 @@ class PlayerController: ObservableObject {
 
         player.setQueue(with: MPMediaItemCollection(items: items))
         player.play()
+        playerQueueIDs = reordered.filter { library.mediaItem(for: $0) != nil }.map(\.id)
 
         nowPlayingTitle   = track.title
         nowPlayingArtist  = track.artist
@@ -84,6 +94,7 @@ class PlayerController: ObservableObject {
         isPlaying = true
         isActive  = true
         PlaybackProgress.shared.reset()
+        saveState()
     }
 
     func togglePlayPause() {
@@ -113,7 +124,10 @@ class PlayerController: ObservableObject {
     // MARK: – Notifications
 
     @objc private func playbackStateChanged() {
-        DispatchQueue.main.async { self.isPlaying = self.player.playbackState == .playing }
+        DispatchQueue.main.async {
+            self.isPlaying = self.player.playbackState == .playing
+            if !self.isPlaying { self.saveState() }   // paused: keep the exact position
+        }
     }
 
     @objc private func nowPlayingItemChanged() {
@@ -123,6 +137,73 @@ class PlayerController: ObservableObject {
             self.nowPlayingArtist  = item.artist ?? ""
             self.nowPlayingTrackID = String(item.persistentID)
             PlaybackProgress.shared.reset()
+            self.saveState()
+        }
+    }
+
+    // MARK: – Resume after iOS ended the app
+
+    /// What was playing, so a relaunch comes back paused at the same place, with the same
+    /// list and Up Next (iOS ends a paused app in the background whenever it wants memory).
+    private struct SavedState: Codable {
+        var current: String
+        var time: Double
+        var playerQueue: [String]
+        var baseQueue: [String]
+        var upNext: [String]
+    }
+
+    private static let savedKey = "playerState"
+    /// While the restored track is being put back at its position: don't save position 0 over it.
+    private var restoring = false
+
+    @objc func saveState() {
+        guard isActive, !restoring, !nowPlayingTrackID.isEmpty else { return }
+        let state = SavedState(current: nowPlayingTrackID,
+                               time: max(player.currentPlaybackTime.isFinite ? player.currentPlaybackTime : 0, 0),
+                               playerQueue: playerQueueIDs,
+                               baseQueue: baseQueue.map(\.id),
+                               upNext: upNextQueue.map(\.id))
+        if let data = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(data, forKey: Self.savedKey)
+        }
+    }
+
+    /// Called once the library is loaded: puts the last track back in the player, paused.
+    func restoreSavedState() {
+        guard !isActive, player.nowPlayingItem == nil,
+              let data = UserDefaults.standard.data(forKey: Self.savedKey),
+              let state = try? JSONDecoder().decode(SavedState.self, from: data) else { return }
+        let library = MusicLibrary.shared
+        let tracks = { (ids: [String]) in ids.compactMap { library.tracksById[$0] } }
+        guard let track = library.tracksById[state.current],
+              let currentItem = library.mediaItem(for: track) else { return }
+
+        var queue = tracks(state.playerQueue)
+        if !queue.contains(where: { $0.id == track.id }) { queue.insert(track, at: 0) }
+        let items = queue.compactMap { library.mediaItem(for: $0) }
+        player.setQueue(with: MPMediaItemCollection(items: items))
+        player.nowPlayingItem = currentItem
+        playerQueueIDs = queue.filter { library.mediaItem(for: $0) != nil }.map(\.id)
+        baseQueue   = tracks(state.baseQueue)
+        upNextQueue = tracks(state.upNext)
+
+        nowPlayingTitle   = track.title
+        nowPlayingArtist  = track.artist
+        nowPlayingTrackID = track.id
+        isPlaying = false
+        isActive  = true
+        restoring = true
+
+        player.prepareToPlay { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.restoring = false
+                guard self.player.nowPlayingItem?.persistentID == currentItem.persistentID else { return }
+                let duration = currentItem.playbackDuration
+                self.player.currentPlaybackTime = duration > 0 ? min(state.time, max(duration - 1, 0)) : state.time
+                PlaybackProgress.shared.refresh()
+            }
         }
     }
 }

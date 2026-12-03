@@ -268,6 +268,8 @@ class MusicLibrary: ObservableObject {
                 self?.genreNames         = sortedGenres
                 self?.warnings           = allWarnings
                 self?.isLoading          = false
+                // Back to the track that was playing before iOS ended the app (paused).
+                PlayerController.shared.restoreSavedState()
                 // iOS can give every track a new ID (system update, re-sync): follow them first
                 TrackRefs.update(with: tracks)
                 // None of the stored tags belong to a current track (new IDs we had no reference
