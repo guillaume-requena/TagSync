@@ -21,22 +21,12 @@ struct TrackTableView: View {
     var body: some View {
         let rows = self.rows
         Table(of: Track.self, selection: $selection, sortOrder: $sortOrder) {
-            // Only shows which track is playing (double-click or Entrée plays one).
-            TableColumn("") { t in
-                if player.current?.id == t.id {
-                    Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Theme.accent)
-                } else if !t.playable {
-                    Image(systemName: "exclamationmark.circle")
-                        .font(.system(size: 9))
-                        .foregroundStyle(.tertiary)
-                        .help("Fichier absent de ce Mac")
-                }
-            }
-            .width(14)
-            TableColumn("Titre", value: \.title) { t in
+            TableColumn("   Titre", value: \.title) { t in
                 Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
+                    // In the left margin (the title and its header are moved in a little for it):
+                    // a column just for this icon left a wide gap.
+                    .overlay(alignment: .leading) { rowIcon(t).frame(width: 14).offset(x: -19) }
+                    .padding(.leading, 10)
             }
             .width(min: 140, ideal: 240)
             TableColumn("Artiste", value: \.artist).width(min: 100, ideal: 170)
@@ -114,6 +104,21 @@ struct TrackTableView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(rows) }
         .onChange(of: library.source) { _, _ in sortOrder = [] }
+    }
+
+    /// Which track is playing, or a file missing from this Mac (double-click or Entrée plays one).
+    @ViewBuilder
+    private func rowIcon(_ t: Track) -> some View {
+        if player.current?.id == t.id {
+            Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(Theme.accent)
+        } else if !t.playable {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 9))
+                .foregroundStyle(.tertiary)
+                .help("Fichier absent de ce Mac")
+        }
     }
 
     private func dragPayload(for t: Track, rows: [Track]) -> String {
@@ -199,3 +204,4 @@ struct RatingView: View {
         }
     }
 }
+
