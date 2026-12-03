@@ -120,7 +120,7 @@ final class KeyboardFocus {
             guard let self, event.keyCode == 48,                       // Tab (also ⇧Tab)
                   event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
                   !(event.window?.firstResponder is NSText),          // typing in a field: normal Tab
-                  event.window?.attachedSheet == nil,
+                  event.window?.attachedSheet == nil, event.window?.sheetParent == nil,
                   UserDefaults.standard.object(forKey: "showInspector") as? Bool ?? true,
                   (UserDefaults.standard.string(forKey: "panelTab") ?? "info") == PanelTab.suggestions.rawValue
             else { return event }

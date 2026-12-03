@@ -15,6 +15,7 @@ struct TagSyncMacApp: App {
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1280, height: 800)
         .commands {
+            CommandGroup(replacing: .appSettings) { SettingsCommand() }
             CommandMenu("Lecture") {
                 Button("Lecture / Pause") { Player.shared.togglePlay() }
                     .keyboardShortcut("p", modifiers: .command)
@@ -33,11 +34,6 @@ struct TagSyncMacApp: App {
                 Button("Recharger la bibliothèque") { Task { await library.refresh() } }
                     .keyboardShortcut("r", modifiers: .command)
             }
-        }
-
-        // TagSync › Réglages… (⌘,)
-        Settings {
-            SettingsView()
         }
 
         MenuBarExtra {

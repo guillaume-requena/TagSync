@@ -1,16 +1,226 @@
 import SwiftUI
 
-/// TagSync › Réglages… (⌘,)
-struct SettingsView: View {
+/// TagSync › Settings… (⌘,). Opens the main window first if it is closed.
+struct SettingsCommand: View {
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
-        TabView {
-            Form { ThemeMenu().pickerStyle(.inline) }
-                .padding(20)
-                .frame(width: 320)
-                .tabItem { Label("Apparence", systemImage: "paintbrush") }
-            TagSetupView()
-                .frame(width: 560, height: 600)
-                .tabItem { Label("Tags", systemImage: "tag") }
+        Button("Settings…") {
+            if Library.shared.showSettings { Library.shared.showSettings = false; return }
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            Library.shared.showSettings = true
+        }
+        .keyboardShortcut(",", modifiers: .command)
+    }
+}
+
+/// A sheet of the main window (so it follows it in full screen and blocks it while open):
+/// menu on the left, fixed size.
+struct SettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    var theme = Theme.shared
+    private enum Pane: String, CaseIterable, Identifiable {
+        case appearance, tags
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .appearance: "Apparence"
+            case .tags: "Tags"
+            }
+        }
+    }
+
+    @AppStorage("settingsPane") private var pane = Pane.appearance
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Settings").font(.headline)
+                HStack {
+                    TrafficLights { dismiss() }
+                    Spacer()
+                }
+                // ⌘, again closes it (Esc too, on the red button).
+                Button("") { dismiss() }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            Divider()
+            panes
+        }
+        .frame(width: 720, height: 520)     // fits the smallest window
+        .background(WindowTint(color: theme.current.content, scheme: theme.current.colorScheme))
+        .preferredColorScheme(theme.current.colorScheme)
+        .tint(theme.current.accent)
+    }
+
+    private var panes: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                ForEach(Pane.allCases) { p in
+                    Button { pane = p } label: {
+                        Text(p.title)
+                            .fontWeight(.medium)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(pane == p ? Color.primary.opacity(0.12) : .clear)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(pane == p ? .isSelected : [])
+                }
+                Spacer()
+            }
+            .padding(.top, 10)
+            .frame(width: 150)
+            .background(Color.primary.opacity(0.04))
+
+            Divider()
+
+            Group {
+                switch pane {
+                case .appearance:
+                    VStack(alignment: .leading, spacing: 14) {
+                        SettingsHeader("Thème")
+                        ThemePicker()
+                    }
+                    .padding(20)
+                case .tags:
+                    TagSetupView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+}
+
+/// Window buttons drawn like macOS's; only the red one does something, as in a settings window.
+private struct TrafficLights: View {
+    var close: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: close) {
+                Circle().fill(Color(hex: 0xFF5F57))
+                    .overlay {
+                        if hovering {
+                            Image(systemName: "xmark").font(.system(size: 7, weight: .bold))
+                                .foregroundStyle(.black.opacity(0.6))
+                        }
+                    }
+                    .frame(width: 12, height: 12)
+                    .contentShape(Rectangle().inset(by: -4))
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .onHover { hovering = $0 }
+            .help("Fermer")
+            .accessibilityLabel("Fermer")
+            ForEach(0..<2, id: \.self) { _ in
+                Circle().fill(Color.primary.opacity(0.25)).frame(width: 12, height: 12)
+            }
+        }
+    }
+}
+
+/// A miniature of the app per theme, like macOS's own Appearance setting.
+private struct ThemePicker: View {
+    var theme = Theme.shared
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(AppTheme.allCases) { t in
+                let on = theme.current == t
+                Button { theme.current = t } label: {
+                    VStack(spacing: 8) {
+                        ThemePreview(theme: t)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 8)
+                                    .strokeBorder(on ? Theme.accent : Color.primary.opacity(0.15), lineWidth: on ? 3 : 1)
+                            }
+                        Text(t.title).fontWeight(on ? .semibold : .regular)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Drawn with the theme's own colours (the system's dark ones for « Sombre »).
+private struct ThemePreview: View {
+    let theme: AppTheme
+    private var ink: Color { theme == .clair ? .black : .white }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 3) {
+                    ForEach([0xFF5F57, 0xFEBC2E, 0x28C840] as [UInt32], id: \.self) {
+                        Circle().fill(Color(hex: $0)).frame(width: 5, height: 5)
+                    }
+                }
+                .padding(.bottom, 3)
+                line(26, 0.3)
+                line(30, 0.3)
+                RoundedRectangle(cornerRadius: 2).fill(ink.opacity(0.14)).frame(width: 34, height: 9)
+                line(24, 0.3)
+                line(28, 0.3)
+                Spacer(minLength: 0)
+            }
+            .padding(6)
+            .frame(width: 46, alignment: .leading)
+            .background(theme.sidebar ?? Color(hex: 0x2A2A2A))
+
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    line(40, 0.7).padding(.bottom, 2)
+                    ForEach(0..<4, id: \.self) { i in
+                        HStack(spacing: 5) {
+                            line([44, 36, 50, 40][i], 0.4)
+                            Spacer(minLength: 0)
+                            line(12, 0.22)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(8)
+                HStack(spacing: 5) {
+                    Circle().fill(theme.accent).frame(width: 8, height: 8)
+                    Capsule().fill(theme.accent).frame(width: 24, height: 3)
+                    Capsule().fill(ink.opacity(0.2)).frame(height: 3)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 16)
+                .background(theme.bar ?? Color(hex: 0x303030))
+            }
+            .background(theme.content ?? Color(hex: 0x1E1E1E))
+        }
+        .frame(width: 140, height: 90)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityHidden(true)
+    }
+
+    private func line(_ width: CGFloat, _ opacity: Double) -> some View {
+        Capsule().fill(ink.opacity(opacity)).frame(width: width, height: 3)
+    }
+}
+
+/// Group title followed by a line.
+private struct SettingsHeader: View {
+    let title: String
+    init(_ title: String) { self.title = title }
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).fontWeight(.semibold)
+            VStack { Divider() }
         }
     }
 }
@@ -25,6 +235,9 @@ struct TagSetupView: View {
     @State private var error: String?
     @State private var busy = false
     @State private var deleting: String?
+    @State private var unlocked = false
+    @State private var unlocking = false
+    @State private var assigning: TagSections.Category?
     @State private var merging: TagWarnings.Warning?
 
     private var info: TagSections.Info? { sections.info[category] }
@@ -51,16 +264,30 @@ struct TagSetupView: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Catégorie My Tag").foregroundStyle(.secondary)
-                    Picker("Catégorie My Tag", selection: Binding(
-                        get: { info?.rekordboxId ?? "" },
-                        set: { id in if !id.isEmpty, id != info?.rekordboxId {
-                            run(.init(op: "assign", category: category.rawValue, to: id)) } })) {
-                        if info == nil { Text("À choisir…").tag("") }
-                        ForEach(sections.categories) { Text($0.name).tag($0.id) }
+                    HStack {
+                        Picker("Catégorie My Tag", selection: Binding(
+                            get: { info?.rekordboxId ?? "" },
+                            set: { id in
+                                guard id != info?.rekordboxId else { return }
+                                assigning = sections.categories.first { $0.id == id }
+                            })) {
+                            if info == nil { Text("À choisir…").tag("") }
+                            ForEach(sections.categories) { Text($0.name).tag($0.id) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(!unlocked)
+                        Button {
+                            if unlocked { unlocked = false } else { unlocking = true }
+                        } label: {
+                            Image(systemName: unlocked ? "lock.open.fill" : "lock.fill")
+                                .foregroundStyle(unlocked ? Color.orange : Color.secondary)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .help(unlocked ? "Verrouiller" : "Déverrouiller pour changer la catégorie")
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                    .help("La catégorie My Tag de ton Rekordbox affichée dans cette section. Si une autre section l'utilise déjà, les deux s'échangent.")
                 }
                 GridRow {
                     Text("Nom de la section").foregroundStyle(.secondary)
@@ -86,21 +313,11 @@ struct TagSetupView: View {
                           systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                         .font(.subheadline.weight(.semibold))
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(warnings) { w in
-                                HStack {
-                                    Text(w.text).font(.caption).fixedSize(horizontal: false, vertical: true)
-                                    Spacer()
-                                    if w.names.count > 1 {
-                                        Button("Fusionner…") { merging = w }.controlSize(.small)
-                                    }
-                                }
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if warnings.count > 2 {
+                        ScrollView { warningList }.frame(height: 96)
+                    } else {
+                        warningList
                     }
-                    .frame(height: min(CGFloat(warnings.count) * 32, 96))
                 }
                 .padding(10)
                 .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
@@ -115,7 +332,7 @@ struct TagSetupView: View {
                         Spacer()
                         Text("\(count(name))").foregroundStyle(.secondary).monospacedDigit()
                             .help("Morceaux avec ce tag")
-                        Button { deleting = name } label: { Image(systemName: "trash") }
+                        Button { deleting = name } label: { Image(systemName: "trash").foregroundStyle(Color.secondary) }
                             .buttonStyle(.borderless)
                             .help("Supprimer ce tag")
                     }
@@ -142,7 +359,25 @@ struct TagSetupView: View {
         }
         .padding(20)
         .disabled(busy)
-        .onChange(of: category) { newTag = ""; error = nil }
+        .onChange(of: category) { newTag = ""; error = nil; unlocked = false }
+        .onDisappear { unlocked = false }
+        .alert("Déverrouiller la catégorie My Tag ?", isPresented: $unlocking) {
+            Button("Déverrouiller") { unlocked = true }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Ce réglage relie la section « \(category.title) » à une catégorie de ton Rekordbox. Le changer remplace tous les tags affichés dans cette section. Utile seulement à la première configuration.")
+        }
+        .alert("Es-tu sûr de vouloir changer la catégorie ?",
+               isPresented: Binding(get: { assigning != nil }, set: { if !$0 { assigning = nil } }),
+               presenting: assigning) { c in
+            Button("Changer", role: .destructive) {
+                unlocked = false
+                run(.init(op: "assign", category: category.rawValue, to: c.id))
+            }
+            Button("Annuler", role: .cancel) { unlocked = false }
+        } message: { c in
+            Text(assignMessage(c))
+        }
         .task { if !library.loadedOnce { await library.refresh() } }
         .confirmationDialog("Supprimer le tag « \(deleting ?? "") » ?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -169,6 +404,21 @@ struct TagSetupView: View {
         }
     }
 
+    private var warningList: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(warnings) { w in
+                HStack {
+                    Text(w.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    if w.names.count > 1 {
+                        Button("Fusionner…") { merging = w }.controlSize(.small)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func count(_ name: String, in cat: TagCategory? = nil) -> Int {
         library.tracks.reduce(0) { $0 + ($1.tags(cat ?? category).contains(name) ? 1 : 0) }
     }
@@ -184,6 +434,22 @@ struct TagSetupView: View {
             }
             busy = false
         }
+    }
+
+    private func assignMessage(_ c: TagSections.Category) -> String {
+        var lines: [String] = []
+        if let old = info {
+            let n = library.tracks.filter { !$0.tags(category).isEmpty }.count
+            lines.append("La section « \(category.title) » n'affichera plus les tags de « \(old.name) » (\(n) morceau\(n > 1 ? "x" : "")), mais ceux de « \(c.name) ».")
+        } else {
+            lines.append("La section « \(category.title) » affichera les tags de « \(c.name) ».")
+        }
+        if let other = TagCategory.allCases.first(where: { $0 != category && sections.info[$0]?.rekordboxId == c.id }) {
+            lines.append(info == nil ? "La section « \(other.title) » n'aura plus de catégorie."
+                                     : "Les deux sections s'échangent : « \(other.title) » prendra « \(info!.name) ».")
+        }
+        lines.append("Aucun tag n'est supprimé dans Rekordbox.")
+        return lines.joined(separator: "\n\n")
     }
 
     private func add() {

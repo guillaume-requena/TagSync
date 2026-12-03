@@ -71,6 +71,7 @@ final class Library {
     private(set) var isLoading = false
     private(set) var loadedOnce = false
     var errorMessage: String?
+    var showSettings = false
 
     // Navigation & filters
     var source: Source = .library

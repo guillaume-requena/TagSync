@@ -116,10 +116,11 @@ struct ContentView: View {
         .onChange(of: Player.shared.current?.id) { _, id in
             if let id { selection = [id] }
         }
+        .sheet(isPresented: $library.showSettings) { SettingsView() }
         .preferredColorScheme(theme.current.colorScheme)
         .background(WindowTint(color: theme.current.content, scheme: theme.current.colorScheme))
         .tint(theme.current.accent)
-        .frame(minWidth: 1020, minHeight: 500)   // narrower: toolbar buttons fall into the » menu
+        .frame(minWidth: 1020, minHeight: 540)   // narrower: toolbar buttons fall into the » menu
     }
 
     private var subtitle: String {
