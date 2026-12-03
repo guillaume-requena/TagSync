@@ -57,10 +57,10 @@ enum BridgeError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noAddress:   return "No Mac found. Start tagsync_bridge.py on your Mac, or enter its address."
-        case .noToken:     return "Enter the token printed by tagsync_bridge.py."
+        case .noAddress:   return "No Mac found. Put the iPhone on the same Wi-Fi as the Mac."
+        case .noToken:     return "Enter the code shown on the Mac: TagSync › Settings › iPhone."
         case .badResponse: return "Unexpected response from the Mac."
-        case .http(401, _): return "The token was refused — check it matches data/bridge_token.txt on the Mac."
+        case .http(401, _): return "The code was refused — check it against TagSync › Settings › iPhone on the Mac."
         case .http(let code, let msg): return "Mac answered \(code): \(msg)"
         }
     }
@@ -74,7 +74,6 @@ final class BridgeClient: ObservableObject {
     static let shared = BridgeClient()
 
     // Settings (persisted)
-    @Published var manualAddress: String { didSet { defaults.set(manualAddress, forKey: Keys.address) } }
     @Published var token: String         { didSet { defaults.set(token, forKey: Keys.token) } }
     @Published private(set) var lastSync: Date? { didSet { defaults.set(lastSync, forKey: Keys.lastSync) } }
 
@@ -90,7 +89,10 @@ final class BridgeClient: ObservableObject {
     private var resolver: NWConnection?
 
     private enum Keys {
-        static let address  = "bridge_address"
+        /// Typed address of older versions: no longer used (the Mac is found on the network).
+        static let oldAddress = "bridge_address"
+        /// Last address Bonjour found, used until it finds the Mac again.
+        static let lastAddress = "bridge_lastAddress"
         static let token    = "bridge_token"
         static let lastSync = "bridge_lastSync"
         /// Set after the first successful sync: from then on Rekordbox is trusted as the
@@ -101,17 +103,14 @@ final class BridgeClient: ObservableObject {
     }
 
     private init() {
-        manualAddress = defaults.string(forKey: Keys.address) ?? ""
+        defaults.removeObject(forKey: Keys.oldAddress)
         token         = defaults.string(forKey: Keys.token) ?? ""
         lastSync      = defaults.object(forKey: Keys.lastSync) as? Date
     }
 
-    /// Address used for requests: what the user typed wins over Bonjour discovery.
-    var address: String? {
-        let typed = manualAddress.trimmingCharacters(in: .whitespaces)
-        if !typed.isEmpty { return typed.contains(":") ? typed : "\(typed):8765" }
-        return discoveredAddress
-    }
+    /// Address used for requests: the Mac found on the network (Bonjour), or where it was last
+    /// time while it is being looked for.
+    var address: String? { discoveredAddress ?? defaults.string(forKey: Keys.lastAddress) }
 
     var isFirstSync: Bool { !defaults.bool(forKey: Keys.baseline) }
 
@@ -149,6 +148,7 @@ final class BridgeClient: ObservableObject {
                 if let pct = h.firstIndex(of: "%") { h = String(h[..<pct]) }
                 Task { @MainActor in
                     self?.discoveredAddress = "\(h):\(port.rawValue)"
+                    self?.defaults.set("\(h):\(port.rawValue)", forKey: Keys.lastAddress)
                     await self?.refreshStatus()
                 }
             }

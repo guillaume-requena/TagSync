@@ -20,12 +20,13 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var theme = Theme.shared
     private enum Pane: String, CaseIterable, Identifiable {
-        case appearance, tags
+        case appearance, tags, iphone
         var id: String { rawValue }
         var title: String {
             switch self {
             case .appearance: "Apparence"
             case .tags: "Tags"
+            case .iphone: "iPhone"
             }
         }
     }
@@ -91,6 +92,9 @@ struct SettingsView: View {
                     .padding(20)
                 case .tags:
                     TagSetupView()
+                case .iphone:
+                    PhoneSetupView()
+                        .padding(20)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -222,6 +226,51 @@ private struct SettingsHeader: View {
             Text(title).fontWeight(.semibold)
             VStack { Divider() }
         }
+    }
+}
+
+/// What the iPhone app needs to sync with this Mac: just a code, typed once.
+private struct PhoneSetupView: View {
+    @State private var code = BridgeAPI.phoneCode
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsHeader("Code de synchronisation")
+            if let code {
+                HStack(spacing: 12) {
+                    Text(code)
+                        .font(.system(.title3, design: .monospaced).weight(.medium))
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Button(copied ? "Copié" : "Copier") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code, forType: .string)
+                        copied = true
+                    }
+                }
+                Text("Dans TagSync sur l'iPhone : onglet Sync › Token. À taper une seule fois.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Pas encore de code : le pont TagSync n'est pas installé sur ce Mac.")
+                    .foregroundStyle(.secondary)
+            }
+
+            SettingsHeader("Connexion")
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([("wifi", "L'iPhone trouve ce Mac tout seul quand ils sont sur le même Wi-Fi."),
+                         ("wifi.exclamationmark", "Pas en 4G/5G, ni sur la plupart des Wi-Fi publics ou « invités »."),
+                         ("lock", "Le code empêche un autre appareil du réseau de modifier ta bibliothèque.")], id: \.0) { icon, text in
+                    HStack(spacing: 8) {
+                        Image(systemName: icon).frame(width: 18)
+                        Text(text)
+                    }
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+        .onAppear { code = BridgeAPI.phoneCode }
     }
 }
 

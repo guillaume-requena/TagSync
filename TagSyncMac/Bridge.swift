@@ -222,6 +222,9 @@ enum BridgeAPI {
             .appendingPathComponent("Library/Application Support/TagSync/data/bridge_token.txt")
     }
 
+    /// The code the iPhone needs once (nil: the bridge isn't installed yet).
+    static var phoneCode: String? { try? token() }
+
     private static func token() throws -> String {
         guard let t = try? String(contentsOf: tokenURL, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty

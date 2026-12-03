@@ -126,15 +126,10 @@ struct SyncView: View {
             SecureField("Token", text: $bridge.token)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            TextField("Mac address (optional, e.g. 192.168.1.20)", text: $bridge.manualAddress)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .onSubmit { Task { await bridge.refreshStatus() } }
         } header: {
             Text("Connection")
         } footer: {
-            Text("The token is printed when the bridge starts (also in data/bridge_token.txt). Leave the address empty to find the Mac automatically.")
+            Text("The code is shown on the Mac in TagSync › Settings › iPhone. The Mac is found automatically when both are on the same Wi-Fi.")
         }
     }
 }
