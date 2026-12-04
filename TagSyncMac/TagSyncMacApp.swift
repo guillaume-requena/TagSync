@@ -132,7 +132,7 @@ struct SyncStatusPanel: View {
                 row("iPhone : synchro possible sur le Wi-Fi", "iphone", .secondary)
             } else {
                 row("Pont injoignable", "exclamationmark.triangle.fill", .red)
-                Text("Lance ./install_bridge.sh dans le dossier du projet pour l'installer.")
+                Text("Il démarre tout seul avec TagSync. Si ça dure, regarde ~/Library/Logs/TagSync/bridge.log.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let err = library.errorMessage, library.loadedOnce {

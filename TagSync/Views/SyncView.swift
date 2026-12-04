@@ -65,7 +65,7 @@ struct SyncView: View {
                     Text(bridge.address == nil ? "Looking for your Mac…" : "Connecting to \(bridge.address!)…")
                         .foregroundColor(.secondary)
                 }
-                Text("Run `python3 tagsync_bridge.py` on your Mac, on the same Wi-Fi.")
+                Text("Open TagSync on your Mac, on the same Wi-Fi.")
                     .font(.caption).foregroundColor(.secondary)
             }
         }
