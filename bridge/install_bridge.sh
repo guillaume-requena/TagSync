@@ -47,8 +47,8 @@ cp "$SRC/tagsync_bridge.py" "$SRC/rekordbox_import_tags.py" "$SRC/tagsync_to_itu
 
 # First install: keep the same token (no need to retype it on the phone), queue and history.
 for f in bridge_token.txt bridge_queue.json bridge_history.json; do
-    if [[ ! -e "$DEST/data/$f" && -e "$SRC/data/$f" ]]; then
-        cp -p "$SRC/data/$f" "$DEST/data/$f"
+    if [[ ! -e "$DEST/data/$f" && -e "$SRC/../data/$f" ]]; then
+        cp -p "$SRC/../data/$f" "$DEST/data/$f"
     fi
 done
 

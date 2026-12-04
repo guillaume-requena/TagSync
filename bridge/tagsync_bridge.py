@@ -1408,14 +1408,14 @@ def load_token() -> str:
 
 
 def launchd_sockets(name: str = "Listener") -> list[socket.socket]:
-    """Sockets that launchd opened for us (on-demand start, see install_bridge.sh)."""
+    """Sockets that launchd opened for us (on-demand start, see TagSync.app or install_bridge.sh)."""
     import ctypes
     libc = ctypes.CDLL(None)
     fds = ctypes.POINTER(ctypes.c_int)()
     count = ctypes.c_size_t()
     err = libc.launch_activate_socket(name.encode(), ctypes.byref(fds), ctypes.byref(count))
     if err != 0:
-        raise SystemExit(f"[Error] launch_activate_socket failed ({err}) — run this via install_bridge.sh, "
+        raise SystemExit(f"[Error] launch_activate_socket failed ({err}) — run this via TagSync.app or install_bridge.sh, "
                          "or without --launchd")
     socks = [socket.socket(fileno=fds[i]) for i in range(count.value)]
     libc.free(fds)
