@@ -130,6 +130,7 @@ final class Library {
             requiredTags.formIntersection(tags.values.joined())   // a renamed or deleted tag would hide everything
             loadedOnce = true
             errorMessage = nil
+            USBKeys.shared.libraryChanged()
             if case .playlist(let id) = source, playlist(id) == nil { source = .library }
         } catch {
             errorMessage = error.localizedDescription
@@ -154,7 +155,9 @@ final class Library {
 
     // MARK: Lists
 
-    func playlist(_ id: String) -> Playlist? { playlists.first { $0.id == id } }
+    func playlist(_ id: String) -> Playlist? {
+        playlists.first { $0.id == id } ?? USBKeys.shared.playlist(id)
+    }
 
     var currentPlaylist: Playlist? {
         if case .playlist(let id) = source { return playlist(id) }

@@ -129,6 +129,10 @@ struct ContentView: View {
     private var subtitle: String {
         guard let p = library.currentPlaylist else { return "" }
         if library.isEditable(p) { return p.pending ? "Set · en attente d'écriture dans Rekordbox" : "Set" }
+        if p.folderPath.hasPrefix("usb:") {
+            let key = String(p.folderPath.dropFirst(4).prefix { $0 != "/" })
+            return "Playlist de la clé \(key) · lecture seule"
+        }
         return "Playlist Rekordbox · lecture seule"
     }
 }

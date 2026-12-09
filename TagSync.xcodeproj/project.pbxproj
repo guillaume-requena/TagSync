@@ -56,6 +56,7 @@
 		M023 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N023 /* SettingsView.swift */; };
 		M024 /* TagWarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = N024 /* TagWarnings.swift */; };
 		M025 /* BridgeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = N025 /* BridgeInstaller.swift */; };
+		M026 /* USBKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = N026 /* USBKey.swift */; };
 		M019 /* AddToSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = N019 /* AddToSet.swift */; };
 		M020 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = N020 /* Theme.swift */; };
 		M021 /* BrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N021 /* BrowseView.swift */; };
@@ -115,6 +116,7 @@
 		N023 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		N024 /* TagWarnings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagWarnings.swift; sourceTree = "<group>"; };
 		N025 /* BridgeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeInstaller.swift; sourceTree = "<group>"; };
+		N026 /* USBKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBKey.swift; sourceTree = "<group>"; };
 		N019 /* AddToSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToSet.swift; sourceTree = "<group>"; };
 		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		N021 /* BrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseView.swift; sourceTree = "<group>"; };
@@ -231,6 +233,7 @@
 				N023 /* SettingsView.swift */,
 				N024 /* TagWarnings.swift */,
 				N025 /* BridgeInstaller.swift */,
+				N026 /* USBKey.swift */,
 				N019 /* AddToSet.swift */,
 				N020 /* Theme.swift */,
 				N021 /* BrowseView.swift */,
@@ -429,6 +432,7 @@
 				M023 /* SettingsView.swift in Sources */,
 				M024 /* TagWarnings.swift in Sources */,
 				M025 /* BridgeInstaller.swift in Sources */,
+				M026 /* USBKey.swift in Sources */,
 				M019 /* AddToSet.swift in Sources */,
 				M020 /* Theme.swift in Sources */,
 				M021 /* BrowseView.swift in Sources */,
@@ -622,6 +626,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "TagSync met Musique ou Spotify en pause quand tu lances un morceau.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "TagSync lit les playlists de ta clé Rekordbox (sans rien y écrire).";
 				CODE_SIGN_ENTITLEMENTS = TagSyncMac/TagSyncMac.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -654,6 +659,7 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "TagSync met Musique ou Spotify en pause quand tu lances un morceau.";
+				INFOPLIST_KEY_NSRemovableVolumesUsageDescription = "TagSync lit les playlists de ta clé Rekordbox (sans rien y écrire).";
 				CODE_SIGN_ENTITLEMENTS = TagSyncMac/TagSyncMac.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

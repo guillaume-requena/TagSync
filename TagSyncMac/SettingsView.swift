@@ -107,7 +107,7 @@ struct SettingsView: View {
 }
 
 /// Window buttons drawn like macOS's; only the red one does something, as in a settings window.
-private struct TrafficLights: View {
+struct TrafficLights: View {
     var close: () -> Void
     @State private var hovering = false
 
