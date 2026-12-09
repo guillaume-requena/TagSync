@@ -58,6 +58,7 @@ embedded Python. Python's bytecode cache goes to `~/Library/Caches/TagSync/pycac
 |---|---|
 | `~/Library/Application Support/TagSync/data/` | `bridge_token.txt` (iPhone code), `bridge_queue.json`, `bridge_history.json`, `tag_sections.json`, `labels.json`, `backups/` |
 | `~/Library/Application Support/TagSync/artists/` | artist photos (`fetch_artist_photos.py`) |
+| `~/Library/Application Support/TagSync/usb/` | last copy of each USB key's `export.pdb` + `<name>.json` (last plug-in), read by `USBKey.swift` |
 | `~/Library/Logs/TagSync/bridge.log` | bridge log |
 | `~/Library/LaunchAgents/com.tagsync.bridge.plist` | written by the app |
 

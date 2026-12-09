@@ -109,6 +109,22 @@ Rekordbox ne supporte pas qu'on modifie sa bibliothèque pendant qu'il tourne. D
 L'icône TagSync dans la barre des menus montre ce qui est en attente.
 Avant chaque écriture, TagSync fait une copie de ta bibliothèque (les 10 dernières sont gardées).
 
+### Ta clé USB
+
+Branche ta clé Rekordbox : un symbole de clé apparaît à droite de « Rekordbox », dans la
+barre latérale. Clique dessus pour comparer la clé à ta bibliothèque :
+
+- **En orange** : les playlists (et leurs dossiers) qui sont sur la clé.
+- **🔄** : la playlist n'a pas les mêmes morceaux sur la clé. Clique dessus pour voir
+  lesquels exporter, lesquels ne sont que sur la clé, et ceux qui ont juste été renommés.
+  Sur un dossier, le 🔄 ouvre un onglet par playlist à mettre à jour.
+- Après un export depuis Rekordbox, **« Relire la clé »** dans cette fenêtre vérifie que
+  c'est réglé.
+
+TagSync lit la base que lisent les XDJ et les CDJ, et n'écrit jamais sur la clé :
+c'est Rekordbox qui exporte. Une copie est gardée, donc tu vois tes playlists même
+clé débranchée (le ⓘ donne la date du dernier branchement).
+
 ---
 
 ## App iPhone (en option)
