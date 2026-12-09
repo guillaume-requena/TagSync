@@ -19,6 +19,9 @@ struct USBKey: Identifiable {
     var trackCount: Int
     /// Every track file on the key (title + artist, squashed), playlist or not.
     var files: Set<String> = []
+    /// How the key names each library track it holds (library id → key's track): the CDJs show
+    /// these, so a title or artist changed in Rekordbox since the export is out of date on the key.
+    var keyTracks: [String: PDB.Track] = [:]
 
     var id: String { name }
     /// Prefix of the playlists' folderPath, so their ids never collide with Rekordbox's.
@@ -41,10 +44,11 @@ struct KeyDiff {
     var toExport: [Item] = []
     /// On the key, no longer in the Rekordbox playlist.
     var onlyOnKey: [Item] = []
-    /// Same track, renamed in Rekordbox since the export (doesn't count as a difference).
+    /// Same track, but its title or artist changed in Rekordbox since the export: the CDJs still
+    /// show the old one (Rekordbox's sync doesn't rewrite tracks already on the key).
     var renamed: [(old: Item, now: Item)] = []
 
-    var isEmpty: Bool { toExport.isEmpty && onlyOnKey.isEmpty }
+    var isEmpty: Bool { toExport.isEmpty && onlyOnKey.isEmpty && renamed.isEmpty }
 
     /// A track of the key under its old name: same title letters, or one title inside the other
     /// ("Chosen Family Feud - Roza Terenzi & D. Tiffany", "Maara - Take the Wheel…") with a shared artist.
@@ -84,6 +88,38 @@ final class USBKeys {
     nonisolated private static let cacheDir = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/TagSync/usb", isDirectory: true)
 
+    /// A key TagSync leaves alone (a backup key, say), remembered by its volume UUID (or its name
+    /// when it wasn't plugged in), shown under its name in Settings › Clés USB.
+    struct IgnoredKey: Codable, Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
+    private(set) var ignored: [IgnoredKey] = {
+        guard let data = UserDefaults.standard.data(forKey: "ignoredUSBKeys") else { return [] }
+        return (try? JSONDecoder().decode([IgnoredKey].self, from: data)) ?? []
+    }() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(ignored), forKey: "ignoredUSBKeys") }
+    }
+    /// Volume UUID of each plugged-in key, by name.
+    private var volumeIDs: [String: String] = [:]
+
+    /// Stop showing this key, now and whenever it is plugged in again; its copy is deleted.
+    func ignore(_ key: USBKey) {
+        let id = volumeIDs[key.name] ?? key.name
+        if !ignored.contains(where: { $0.id == id }) { ignored.append(IgnoredKey(id: id, name: key.name)) }
+        for ext in ["pdb", "json"] {
+            try? FileManager.default.removeItem(at: Self.cacheDir.appendingPathComponent("\(key.name).\(ext)"))
+        }
+        keys.removeAll { $0.name == key.name }
+    }
+
+    /// Follow an ignored key again (read at once if it is plugged in).
+    func unignore(_ key: IgnoredKey) {
+        ignored.removeAll { $0.id == key.id }
+        rescan(force: true)
+    }
+
     private struct Meta: Codable, Sendable {
         let name: String
         let readAt: Date
@@ -120,6 +156,11 @@ final class USBKeys {
             let pdb = v.appendingPathComponent("PIONEER/rekordbox/export.pdb")
             guard let date = (try? pdb.resourceValues(forKeys: [.contentModificationDateKey]))?
                 .contentModificationDate else { return nil }
+            let uuid = (try? v.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+            if let uuid {
+                if ignored.contains(where: { $0.id == uuid }) { return nil }
+                volumeIDs[v.lastPathComponent] = uuid
+            }
             return (v, pdb, date)
         }
         let mounted = Set(found.map { $0.0.lastPathComponent })
@@ -149,7 +190,7 @@ final class USBKeys {
             }
         }
         // Keys seen before: shown from their copy.
-        for meta in Self.cachedMetas() where !mounted.contains(meta.name)
+        for meta in Self.cachedMetas() where !mounted.contains(meta.name) && !ignored.contains(where: { $0.id == meta.name })
             && (force || !keys.contains { $0.name == meta.name }) {
             let file = Self.cacheDir.appendingPathComponent("\(meta.name).pdb")
             Task.detached(priority: .utility) {
@@ -220,13 +261,14 @@ final class USBKeys {
         }
         var playlists: [Playlist] = []
         var unmatched: [String: [PDB.Track]] = [:]
+        var keyTracks: [String: PDB.Track] = [:]
         for (id, node) in ordered where !node.isFolder {
             let entries = (export.entries[id] ?? []).sorted { $0.index < $1.index }
             var ids: [String] = []
             var missing: [PDB.Track] = []
             for e in entries {
                 guard let t = export.tracks[e.trackId] else { continue }
-                if let libId = index.match(t) { ids.append(libId) } else { missing.append(t) }
+                if let libId = index.match(t) { ids.append(libId); keyTracks[libId] = t } else { missing.append(t) }
             }
             let p = Playlist(name: node.name, folderPath: folderPath(node.parent), trackIds: ids, pending: false)
             playlists.append(p)
@@ -234,7 +276,8 @@ final class USBKeys {
         }
         return USBKey(name: name, readAt: readAt, connected: connected, lastSeen: lastSeen,
                       playlists: playlists, unmatched: unmatched, trackCount: export.tracks.count,
-                      files: Set(export.tracks.values.map { KeyDiff.squash($0.title + $0.artist) }))
+                      files: Set(export.tracks.values.map { KeyDiff.squash($0.title + $0.artist) }),
+                      keyTracks: keyTracks)
     }
 
     func state(of p: Playlist, in key: USBKey) -> USBState {
@@ -258,6 +301,15 @@ final class USBKeys {
         var d = KeyDiff()
         d.onlyOnKey = p.trackIds.filter { !inRB.contains($0) }.compactMap { library.byId[$0] }
             .map { KeyDiff.Item(title: $0.title, artist: $0.artist) }
+        // Same file, but the key still has its old title or artist.
+        for id in p.trackIds where inRB.contains(id) {
+            guard let t = key.keyTracks[id], let now = library.byId[id] else { continue }
+            let clean = { (s: String) in s.trimmingCharacters(in: .whitespaces).precomposedStringWithCanonicalMapping }
+            if clean(t.title) != clean(now.title) || clean(t.artist) != clean(now.artist) {
+                d.renamed.append((KeyDiff.Item(title: t.title, artist: t.artist),
+                                  KeyDiff.Item(title: now.title, artist: now.artist)))
+            }
+        }
         // Renamed since the export ("Title - X Remix" → "Title (X Remix)"): same letters, in order.
         for t in key.unmatched[p.id] ?? [] {
             if let i = toExport.firstIndex(where: { KeyDiff.sameTrack(old: t, now: $0) }) {

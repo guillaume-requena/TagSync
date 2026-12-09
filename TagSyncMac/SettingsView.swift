@@ -20,13 +20,14 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var theme = Theme.shared
     private enum Pane: String, CaseIterable, Identifiable {
-        case appearance, tags, labels, iphone
+        case appearance, tags, labels, usb, iphone
         var id: String { rawValue }
         var title: String {
             switch self {
             case .appearance: "Apparence"
             case .tags: "Tags"
             case .labels: "Labels"
+            case .usb: "Clés USB"
             case .iphone: "iPhone"
             }
         }
@@ -95,6 +96,9 @@ struct SettingsView: View {
                     TagSetupView()
                 case .labels:
                     LabelsSetupView()
+                        .padding(20)
+                case .usb:
+                    USBKeysSetupView()
                         .padding(20)
                 case .iphone:
                     PhoneSetupView()
@@ -618,5 +622,58 @@ private struct EditableField: View {
                 text = value
                 if !v.isEmpty, v != value { onCommit(v) }
             }
+    }
+}
+
+/// Settings › Clés USB: the keys TagSync compares with Rekordbox, and the ones it leaves alone.
+struct USBKeysSetupView: View {
+    var usb = USBKeys.shared
+    private let fr = Locale(identifier: "fr_FR")
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsHeader("Clés suivies")
+                Text("TagSync compare ces clés à Rekordbox (symbole de clé dans la barre latérale). Il ne les modifie jamais.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if usb.keys.isEmpty {
+                    Text("Aucune. Branche une clé exportée depuis Rekordbox.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(usb.keys) { key in
+                    HStack {
+                        Image(systemName: key.connected ? "externaldrive.fill" : "externaldrive")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(key.name).fontWeight(.medium)
+                            Text(key.connected ? "Branchée · \(key.playlists.count) playlists"
+                                 : "Débranchée · vue le \(key.lastSeen.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(fr)))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Ignorer") { usb.ignore(key) }
+                            .help("Pour une clé de secours : TagSync ne la lira plus, même branchée")
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsHeader("Clés ignorées")
+                Text("Une clé de secours, par exemple : TagSync ne la lit pas, même branchée.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if usb.ignored.isEmpty {
+                    Text("Aucune.").foregroundStyle(.secondary)
+                }
+                ForEach(usb.ignored) { key in
+                    HStack {
+                        Image(systemName: "externaldrive.badge.xmark").foregroundStyle(.secondary)
+                        Text(key.name)
+                        Spacer()
+                        Button("Suivre de nouveau") { usb.unignore(key) }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
     }
 }

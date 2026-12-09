@@ -157,7 +157,7 @@ struct SidebarView: View {
             if let kp = usb.onKey(p, in: key) {
                 let d = usb.diff(kp, in: key)
                 out[p.id] = KeyPlaylist(key: key, playlist: kp, stale: !(d?.isEmpty ?? true),
-                                        changes: Set(((d?.toExport ?? []) + (d?.onlyOnKey ?? []))
+                                        changes: Set(((d?.toExport ?? []) + (d?.onlyOnKey ?? []) + (d?.renamed.map(\.now) ?? []))
                                             .map { KeyDiff.squash($0.title) + "\u{1F}" + KeyDiff.squash($0.artist) }))
             }
         }
@@ -407,13 +407,20 @@ struct KeyDiffView: View {
                               icon: "minus.circle.fill", color: .red, d.onlyOnKey)
                         if !d.renamed.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                Label("Renommés depuis l'export (\(d.renamed.count))", systemImage: "pencil.circle.fill")
-                                    .font(.headline).foregroundStyle(.secondary)
-                                Text("Mêmes morceaux, nouveau titre : ça ne compte pas comme une différence.")
+                                Label("Infos périmées sur la clé (\(d.renamed.count))", systemImage: "pencil.circle.fill")
+                                    .font(.headline).foregroundStyle(.orange)
+                                Text("Titre ou artiste changé dans Rekordbox depuis l'export : la XDJ affiche encore l'ancien. La synchro de Rekordbox ne réécrit pas les morceaux déjà sur la clé : retire puis réexporte la playlist.")
                                     .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 ForEach(d.renamed.indices, id: \.self) { i in
-                                    Text("\(d.renamed[i].old.title)  →  \(d.renamed[i].now.title)")
-                                        .foregroundStyle(.secondary).lineLimit(1)
+                                    let o = d.renamed[i].old, n = d.renamed[i].now
+                                    HStack(spacing: 6) {
+                                        Text(o.artist == n.artist ? o.title : "\(o.artist) — \(o.title)")
+                                            .foregroundStyle(.secondary)
+                                        Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
+                                        Text(o.artist == n.artist ? n.title : "\(n.artist) — \(n.title)")
+                                    }
+                                    .lineLimit(1)
                                 }
                             }
                         }
@@ -596,11 +603,18 @@ struct KeyInfo: View {
             }
             Text("Lecture seule : c'est Rekordbox qui écrit sur la clé.")
                 .font(.caption).foregroundStyle(.secondary)
-            if !key.connected {
-                Button("Oublier cette clé", role: .destructive) { usb.forget(key) }
-                    .buttonStyle(.link)
-                    .font(.caption)
+            HStack(spacing: 12) {
+                Button("Ignorer cette clé") { usb.ignore(key) }
+                    .help("Pour une clé de secours, par exemple : TagSync ne la lira plus, même branchée")
+                if !key.connected {
+                    Button("Oublier cette clé", role: .destructive) { usb.forget(key) }
+                        .help("Supprime la copie gardée ; elle reviendra au prochain branchement")
+                }
             }
+            .buttonStyle(.link)
+            .font(.caption)
+            Text("Clés suivies ou ignorées : Réglages › Clés USB.")
+                .font(.caption).foregroundStyle(.tertiary)
         }
         .padding(14)
         .frame(width: 280, alignment: .leading)
