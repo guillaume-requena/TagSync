@@ -12,7 +12,7 @@ bridge/               the bridge the Mac app embeds and runs
   install_bridge.sh     dev only: run the bridge from a system Python (see below)
 scripts/
   build_embedded_python.sh   Python + pinned packages that ship inside TagSync.app
-  make_dmg.sh                Release build → dist/TagSync-<version>.dmg
+  make_dmg.sh                Release build → dist/TagSync.dmg
   fetch_artist_photos.py, fill_artwork.py, fill_labels.py   one-off library tools
   legacy/                    old XML / CSV workflow, kept for reference
 design/               icons and their generator
@@ -74,7 +74,7 @@ The iPhone app builds from Xcode (scheme TagSync) to your own device.
 ## Share the Mac app
 
 ```bash
-scripts/make_dmg.sh                     # → dist/TagSync-<MARKETING_VERSION>.dmg
+scripts/make_dmg.sh                     # → dist/TagSync.dmg
 ```
 
 Release build, arm64, signed ad hoc (no paid Apple account), so the first launch needs

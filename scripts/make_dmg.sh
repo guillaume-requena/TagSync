@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds TagSync for Mac and packs it in a DMG to share (drag TagSync onto Applications).
 #
-#   scripts/make_dmg.sh        → dist/TagSync-<version>.dmg
+#   scripts/make_dmg.sh        → dist/TagSync.dmg (same name every version, so the README link to the latest release keeps working)
 #
 # Signed "ad hoc" (no paid Apple developer account): the first time, the person opens it
 # with System Settings › Privacy & Security › "Open Anyway". Apple Silicon, macOS 26+.
@@ -29,7 +29,7 @@ ditto "$APP" "$STAGE/TagSync.app"
 ln -s /Applications "$STAGE/Applications"
 codesign --verify --deep --strict "$STAGE/TagSync.app"
 
-DMG="dist/TagSync-$VERSION.dmg"
+DMG="dist/TagSync.dmg"
 rm -f "$DMG"
 hdiutil create -volname "TagSync" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 \
     -ov "$DMG" -quiet

@@ -1,39 +1,70 @@
-# TagSync
+<h1 align="center">
+  <img src="design/icon-mac.png" alt="TagSync" width="128"><br>
+  TagSync
+</h1>
+
+<p align="center">
+  Parcours ta bibliothèque Rekordbox, écoute, tague et prépare tes sets.<br>
+  Tout est écrit dans Rekordbox, avec une sauvegarde avant chaque écriture.
+</p>
+
+<p align="center">
+  <a href="https://github.com/guillaume-requena/TagSync/releases/latest/download/TagSync.dmg">
+    <img src="https://img.shields.io/badge/T%C3%A9l%C3%A9charger-pour%20macOS-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Télécharger pour macOS" height="44">
+  </a>
+</p>
 
 TagSync est une app Mac pour parcourir ta bibliothèque Rekordbox, écouter tes morceaux,
-les taguer et préparer tes sets. Tout ce que tu changes est écrit dans Rekordbox
-(My Tags, label, playlists), avec une sauvegarde de ta bibliothèque avant chaque écriture.
-
-Une app iPhone existe aussi (en option) pour taguer depuis ton téléphone.
+les taguer (My Tags, label, note) et préparer tes sets, qui apparaissent ensuite dans Rekordbox.
+Une app iPhone existe aussi, en option, pour taguer depuis ton téléphone.
 
 ---
 
-## Ce qu'il te faut
+## Installation
 
-- Un Mac avec une puce Apple (M1 ou plus récent)
+**Il te faut :**
+- un Mac avec une puce Apple (M1 ou plus récent)
 - **macOS 26** ou plus récent
 - **Rekordbox 6 ou 7**, ouvert au moins une fois sur ce Mac (pour que ta bibliothèque existe)
 
-Rien d'autre à installer : pas de Python, pas de Terminal.
+Rien d'autre à installer : pas de Python, rien à configurer.
 
----
+### 1. Télécharger et installer
 
-## Installer
+Clique sur **Télécharger pour macOS** ci-dessus, ouvre `TagSync.dmg` et glisse **TagSync**
+sur le dossier **Applications**. Éjecte ensuite le DMG.
 
-1. Télécharge le fichier `TagSync-1.0.dmg` et ouvre-le.
-2. Glisse **TagSync** sur le dossier **Applications**.
-3. Éjecte le DMG, puis ouvre TagSync depuis **Applications**
-   (pas depuis le DMG ni Téléchargements : l'app te le dira sinon).
+> [!IMPORTANT]
+> TagSync ne passe pas par l'App Store (pas de compte développeur Apple payant), donc au
+> premier lancement macOS dit qu'il vient d'un « développeur non identifié ». C'est normal.
+> Il faut l'autoriser **une seule fois**, avec l'une des deux méthodes ci-dessous.
 
-### « TagSync ne peut pas être ouvert » la première fois
+### 2. Autoriser TagSync (une seule fois)
 
-TagSync n'est pas distribué par l'App Store, donc macOS le bloque au premier lancement.
-C'est normal, et il ne le fera qu'une fois :
+#### Méthode conseillée : le Terminal (marche à tous les coups)
 
-1. Clique **OK** (ou **Terminé**) sur le message.
-2. Ouvre **Réglages Système › Confidentialité et sécurité**.
-3. Tout en bas, à côté de « TagSync a été bloqué », clique **Ouvrir quand même**.
-4. Confirme avec ton mot de passe (ou Touch ID), puis **Ouvrir**.
+Une fois TagSync dans Applications, ouvre l'app **Terminal**, colle cette ligne et appuie sur Entrée :
+
+```bash
+xattr -dr com.apple.quarantine /Applications/TagSync.app
+```
+
+Ensuite, ouvre TagSync normalement depuis Applications.
+
+#### Autre méthode : Réglages Système
+
+> [!NOTE]
+> Ça ne marche pas chez tout le monde. Si besoin, utilise la méthode Terminal ci-dessus.
+
+1. Ouvre TagSync depuis Applications : un message de sécurité s'affiche.
+2. Clique **OK** (ou **Terminé**).
+3. Ouvre **Réglages Système › Confidentialité et sécurité**.
+4. Tout en bas, à côté de « TagSync a été bloqué », clique **Ouvrir quand même**.
+5. Confirme avec ton mot de passe (ou Touch ID).
+
+> [!TIP]
+> Ouvre toujours TagSync depuis **Applications**, pas depuis le DMG ni Téléchargements :
+> l'app te le rappellera sinon.
 
 ---
 
@@ -116,8 +147,8 @@ Dans `~/Library/Application Support/TagSync/data` : réglages, historique et
 sauvegardes de ta bibliothèque Rekordbox (`backups/`).
 
 **Mettre à jour TagSync.**
-Comme pour l'installation : glisse la nouvelle version dans Applications et remplace l'ancienne.
-Tes réglages sont gardés.
+Quitte TagSync, télécharge la nouvelle version et remplace l'ancienne dans Applications,
+puis refais l'étape 2 (la commande Terminal). Tes réglages sont gardés.
 
 **Désinstaller.**
 Mets TagSync à la corbeille. Pour tout enlever, supprime aussi
