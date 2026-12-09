@@ -68,8 +68,9 @@ struct TrackTableView: View {
         }
         // A fresh table when many rows arrive at once (clearing a search, a big set): inserted
         // into the live table, AppKit measures every new row and builds them all, which froze
-        // the app for minutes and kept thousands of rows alive after.
-        .id(generation)
+        // the app for minutes and kept thousands of rows alive after. Same for a new sort order:
+        // reordering thousands of rows in place moves each one (sorting by artist froze the app).
+        .id(TableIdentity(generation: generation, sort: sortOrder))
         .contextMenu(forSelectionType: Track.ID.self) { ids in
             contextMenu(for: ids, rows: rows)
         } primaryAction: { ids in
@@ -192,6 +193,12 @@ struct TrackTableView: View {
         .padding(.vertical, 5)
         .themeBar(Theme.shared.current.bar)
     }
+}
+
+/// What makes the track table start afresh instead of updating its rows in place.
+private struct TableIdentity: Hashable {
+    let generation: Int
+    let sort: [KeyPathComparator<Track>]
 }
 
 struct RatingView: View {
