@@ -17,6 +17,8 @@ struct USBKey: Identifiable {
     /// Tracks of the key that aren't in the library any more (or were renamed since the export).
     var unmatched: [String: [PDB.Track]]  // playlist id → tracks
     var trackCount: Int
+    /// Every track file on the key (title + artist, squashed), playlist or not.
+    var files: Set<String> = []
 
     var id: String { name }
     /// Prefix of the playlists' folderPath, so their ids never collide with Rekordbox's.
@@ -29,7 +31,12 @@ struct USBKey: Identifiable {
 
 /// Tracks that differ between a playlist on the key and the same playlist in Rekordbox.
 struct KeyDiff {
-    struct Item { let title: String; let artist: String }
+    struct Item {
+        let title: String
+        let artist: String
+        /// For a track to export: its file is already on the key (just not in this playlist).
+        var fileOnKey = false
+    }
     /// In Rekordbox, not on the key yet.
     var toExport: [Item] = []
     /// On the key, no longer in the Rekordbox playlist.
@@ -226,7 +233,8 @@ final class USBKeys {
             if !missing.isEmpty { unmatched[p.id] = missing }
         }
         return USBKey(name: name, readAt: readAt, connected: connected, lastSeen: lastSeen,
-                      playlists: playlists, unmatched: unmatched, trackCount: export.tracks.count)
+                      playlists: playlists, unmatched: unmatched, trackCount: export.tracks.count,
+                      files: Set(export.tracks.values.map { KeyDiff.squash($0.title + $0.artist) }))
     }
 
     func state(of p: Playlist, in key: USBKey) -> USBState {
@@ -260,7 +268,10 @@ final class USBKeys {
                 d.onlyOnKey.append(KeyDiff.Item(title: t.title, artist: t.artist))
             }
         }
-        d.toExport = toExport.map { KeyDiff.Item(title: $0.title, artist: $0.artist) }
+        d.toExport = toExport.map {
+            KeyDiff.Item(title: $0.title, artist: $0.artist,
+                         fileOnKey: key.files.contains(KeyDiff.squash($0.title + $0.artist)))
+        }
         return d
     }
 
@@ -357,8 +368,9 @@ enum PDB {
             let base = Int(page) * pageLen
             guard base + pageLen <= b.count else { return }
             let flags = b[base + 0x1b]
-            let small = Int(b[base + 0x18]), large = Int(u16(b, base + 0x22))
-            let n = (large > small && large != 0x1fff) ? large : small
+            // Row offsets ever used on the page: 13 bits at 0x18 (deleted rows keep their offset,
+            // with their "present" bit cleared, so the live-row counts would cut the list short).
+            let n = (Int(b[base + 0x18]) | Int(b[base + 0x19]) << 8) & 0x1fff
             if flags & 0x40 == 0, n > 0 {
                 for g in 0..<((n + 15) / 16) {
                     let end = base + pageLen - g * 0x24

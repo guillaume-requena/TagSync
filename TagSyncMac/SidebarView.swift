@@ -7,6 +7,9 @@ struct PlaylistFolder: Identifiable {
     var folders: [PlaylistFolder] = []
     var playlists: [Playlist] = []
 
+    /// Every playlist inside, sub-folders included.
+    var allPlaylists: [Playlist] { playlists + folders.flatMap(\.allPlaylists) }
+
     func contains(_ playlistIds: Set<String>) -> Bool {
         playlists.contains { playlistIds.contains($0.id) } || folders.contains { $0.contains(playlistIds) }
     }
@@ -41,6 +44,8 @@ struct SidebarView: View {
     /// Drive button in the Rekordbox header: playlists not up to date on the USB key light up in orange.
     @AppStorage("showKeyDiff") private var showKey = false
     @State private var showKeyInfo = false
+    /// Folder 🔄 clicked: its playlists not up to date on the key, one tab each.
+    @State private var folderDiff: FolderDiff?
     private var activeKey: USBKey? { showKey ? usb.keys.first : nil }
     @State private var showNewSet = false
     @State private var newName = ""
@@ -120,6 +125,7 @@ struct SidebarView: View {
                                 .foregroundStyle(showKey ? Color.orange : .secondary)
                         }
                         .buttonStyle(.borderless)
+                        .padding(.trailing, 10)     // line up with the counts, clear of the scroll bar
                         .help(showKey ? "Ne plus comparer avec la clé \(key.name)"
                               : "Allumer en orange les playlists pas à jour sur la clé \(key.name)"
                                 + (key.connected ? "" : " (débranchée : d'après sa copie)"))
@@ -127,13 +133,14 @@ struct SidebarView: View {
                 }
             } footer: {
                 if let key = activeKey {
-                    Text(keyFooter(key, stale: stale.count))
+                    Text(keyFooter(key, stale: stale.values.filter(\.stale).count))
                         .font(.caption2).foregroundStyle(.tertiary)
                 }
             }
         }
         .themeBackground(Theme.shared.current.sidebar)
         .listStyle(.sidebar)
+        .sheet(item: $folderDiff) { KeyDiffView(items: $0.items) }
         .sheet(isPresented: $showNewSet) {
             NewSetSheet(name: $newName) { name in
                 let p = library.createPlaylist(named: name)
@@ -142,13 +149,16 @@ struct SidebarView: View {
         }
     }
 
-    /// Rekordbox playlists whose copy on the active key differs (id → the key's version).
+    /// Rekordbox playlists that are on the active key (id → the key's version, and whether it differs).
     private var staleOnKey: [String: KeyPlaylist] {
         guard let key = activeKey else { return [:] }
         var out: [String: KeyPlaylist] = [:]
         for p in library.playlists {
-            if let kp = usb.onKey(p, in: key), usb.state(of: kp, in: key) == .different {
-                out[p.id] = KeyPlaylist(key: key, playlist: kp)
+            if let kp = usb.onKey(p, in: key) {
+                let d = usb.diff(kp, in: key)
+                out[p.id] = KeyPlaylist(key: key, playlist: kp, stale: !(d?.isEmpty ?? true),
+                                        changes: Set(((d?.toExport ?? []) + (d?.onlyOnKey ?? []))
+                                            .map { KeyDiff.squash($0.title) + "\u{1F}" + KeyDiff.squash($0.artist) }))
             }
         }
         return out
@@ -156,8 +166,8 @@ struct SidebarView: View {
 
     private func keyFooter(_ key: USBKey, stale: Int) -> String {
         let onlyOnKey = key.playlists.filter { usb.state(of: $0, in: key) == .notInRekordbox }.count
-        var parts = [stale == 0 ? "Tout est à jour sur la clé \(key.name)."
-                     : "En orange : pas à jour sur la clé \(key.name) (\(stale))."]
+        var parts = ["En orange : sur la clé \(key.name).",
+                     stale == 0 ? "Tout y est à jour." : "🔄 : \(stale) à mettre à jour."]
         if onlyOnKey > 0 { parts.append("\(onlyOnKey) seulement sur la clé (voir ⓘ).") }
         if !key.connected {
             parts.append("Débranchée, vue \(key.lastSeen.formatted(Date.RelativeFormatStyle(presentation: .named).locale(Locale(identifier: "fr_FR")))).")
@@ -165,31 +175,51 @@ struct SidebarView: View {
         return parts.joined(separator: " ")
     }
 
-    /// Folder colours follow its playlists: blue when one holds the track playing, orange when one
-    /// isn't up to date on the key; both → blue folder with an orange dot.
+    /// Folder colours follow its playlists: blue when one holds the track playing, orange when one is
+    /// on the key; both → blue with an orange dot on the icon.
     private func folderContents(_ folder: PlaylistFolder, playingIn: Set<String>,
                                 stale: [String: KeyPlaylist]) -> AnyView {
-        let staleIds = Set(stale.keys)
+        let onKeyIds = Set(stale.keys)
         return AnyView(Group {
             ForEach(folder.folders) { sub in
                 DisclosureGroup(isExpanded: expanded(sub.id)) {
                     folderContents(sub, playingIn: playingIn, stale: stale)
                 } label: {
                     let playing = sub.contains(playingIn)
-                    let outdated = sub.contains(staleIds)
-                    let color: Color? = playing ? Theme.accent : outdated ? .orange : nil
-                    Label {
-                        Text(sub.name)
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(color ?? .secondary)
-                            .overlay(alignment: .topTrailing) {
-                                if playing && outdated { StaleDot().offset(x: 3, y: -2) }
+                    let onKey = sub.contains(onKeyIds)
+                    let color: Color? = playing ? Theme.accent : onKey ? .orange : nil
+                    // Playlists inside not up to date on the key: 🔄 (opens one tab per playlist).
+                    let changes = sub.allPlaylists.compactMap { stale[$0.id] }.filter(\.stale)
+                    HStack {
+                        Label {
+                            Text(sub.name).foregroundStyle(color ?? .primary)
+                        } icon: {
+                            Image(systemName: "folder.fill")
+                                .foregroundStyle(color ?? .secondary)
+                                .overlay(alignment: .topTrailing) {
+                                    if playing && onKey { KeyDot().offset(x: 3, y: -2) }
+                                }
+                        }
+                        .fontWeight(color != nil ? .semibold : .regular)
+                        Spacer()
+                        if !changes.isEmpty {
+                            // Distinct tracks: one in several playlists counts once.
+                            let count = changes.reduce(into: Set<String>()) { $0.formUnion($1.changes) }.count
+                            Button {
+                                folderDiff = FolderDiff(items: changes)
+                            } label: {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                    .foregroundStyle(.orange)
                             }
+                            .buttonStyle(.borderless)
+                            .help("Clique pour voir les écarts. \(changes.count) playlist\(changes.count > 1 ? "s" : "") pas à jour sur la clé, \(count) morceau\(count > 1 ? "x" : "") de différence")
+                        }
+                        // Distinct tracks in the folder, like the playlists' counts (hidden once open).
+                        if !expanded(sub.id).wrappedValue {
+                            Text("\(Set(sub.allPlaylists.flatMap(\.trackIds)).count)")
+                                .foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
-                    .fontWeight(color != nil ? .semibold : .regular)
-                    .help(playing && outdated ? "Contient le morceau en lecture, et des playlists pas à jour sur la clé"
-                          : outdated ? "Contient des playlists pas à jour sur la clé" : "")
                 }
             }
             ForEach(folder.playlists) { p in
@@ -213,7 +243,7 @@ struct PlaylistRow: View {
     let playlist: Playlist
     let editable: Bool
     let isPlaying: Bool
-    /// The key's version, when this playlist isn't up to date on the key (key mode on).
+    /// The key's version, when this playlist is on the key (key mode on).
     var onKey: KeyPlaylist? = nil
     var library = Library.shared
     var usb = USBKeys.shared
@@ -223,17 +253,19 @@ struct PlaylistRow: View {
 
     var body: some View {
         let p = playlist
-        // Blue (track playing) wins the name; orange (not up to date on the key) stays on the 🔄 button.
+        // Blue (track playing) wins; on the key as well → an orange dot on the icon.
         let color: Color? = isPlaying ? Theme.accent : onKey != nil ? .orange : nil
         HStack {
             Label {
-                Text(p.name)
+                Text(p.name).foregroundStyle(color ?? .primary)
             } icon: {
                 Image(systemName: editable ? "music.note.list" : "list.bullet")
                     .foregroundStyle(color ?? .secondary)
+                    .overlay(alignment: .topTrailing) {
+                        if isPlaying && onKey != nil { KeyDot().offset(x: 3, y: -2) }
+                    }
             }
             .fontWeight(color != nil ? .semibold : .regular)
-            .foregroundStyle(color ?? .primary)
             Spacer()
             keyBadge
             if p.pending {
@@ -245,6 +277,9 @@ struct PlaylistRow: View {
         }
         .help(isPlaying ? "Contient le morceau en lecture" : "")
         .tag(Source.playlist(p.id))
+        .sheet(isPresented: $showDiff) {
+            if let onKey { KeyDiffView(items: [onKey]) }
+        }
         .dropDestination(for: String.self) { items, _ in
             let ids = items.flatMap { $0.split(separator: "\n").map(String.init) }
             if editable {
@@ -277,7 +312,7 @@ struct PlaylistRow: View {
 extension PlaylistRow {
     /// Not up to date on the key: 🔄 opens the list of tracks that differ.
     @ViewBuilder var keyBadge: some View {
-        if let onKey {
+        if let onKey, onKey.stale {
             Button {
                 showDiff = true
             } label: {
@@ -286,21 +321,28 @@ extension PlaylistRow {
             }
             .buttonStyle(.borderless)
             .help("Pas à jour sur la clé \(onKey.key.name) : clique pour voir les morceaux")
-            .sheet(isPresented: $showDiff) {
-                KeyDiffView(playlist: onKey.playlist, key: onKey.key)
-            }
         }
     }
+}
+
+/// The playlists a folder's 🔄 opens.
+struct FolderDiff: Identifiable {
+    let id = UUID()
+    let items: [KeyPlaylist]
 }
 
 /// A playlist as it is on a key.
 struct KeyPlaylist {
     let key: USBKey
     let playlist: Playlist
+    /// Not the same tracks as in Rekordbox.
+    let stale: Bool
+    /// Tracks to export + tracks only on the key (title + artist, squashed).
+    var changes: Set<String> = []
 }
 
-/// Orange dot on a blue folder: it also holds playlists not up to date on the key.
-struct StaleDot: View {
+/// Orange dot on a blue (playing) folder or playlist: it is on the key too.
+struct KeyDot: View {
     var body: some View {
         Circle()
             .fill(.orange)
@@ -311,16 +353,41 @@ struct StaleDot: View {
 
 /// The tracks that differ between a key's playlist and Rekordbox's, and what to do about it.
 struct KeyDiffView: View {
-    let playlist: Playlist
-    let key: USBKey
+    /// As they were when the window opened (one tab each); the window follows the key's latest read.
+    let items: [KeyPlaylist]
     var usb = USBKeys.shared
     var theme = Theme.shared
     @Environment(\.dismiss) private var dismiss
+    @State private var rereading = false
+    @State private var rereadAt: Date?
+    @State private var tab = 0
+
+    init(items: [KeyPlaylist]) { self.items = items }
+    init(playlist: Playlist, key: USBKey) { items = [KeyPlaylist(key: key, playlist: playlist, stale: true)] }
+
+    private var current: KeyPlaylist { items[min(tab, items.count - 1)] }
+    private func live(_ item: KeyPlaylist) -> (USBKey, Playlist) {
+        let key = usb.keys.first { $0.name == item.key.name } ?? item.key
+        let p = key.playlists.first { $0.folderPath == item.playlist.folderPath && $0.name == item.playlist.name }
+        return (key, p ?? item.playlist)
+    }
+
+    /// "Just In Case › Tech House"
+    private func path(_ item: KeyPlaylist) -> String {
+        let folder = item.key.rekordboxPath(item.playlist)
+        let parts = folder.isEmpty ? [] : folder.split(separator: "/").map(String.init)
+        return (parts + [item.playlist.name]).joined(separator: " › ")
+    }
 
     var body: some View {
+        let (key, playlist) = live(current)
         VStack(spacing: 0) {
             ZStack {
-                Text("\(playlist.name) · clé \(key.name) / Rekordbox").font(.headline)
+                Text(items.count == 1 ? "\(path(current)) · clé \(key.name) / Rekordbox"
+                     : "\(items.count) playlists à mettre à jour · clé \(key.name) / Rekordbox")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .padding(.horizontal, 80)
                 HStack {
                     TrafficLights { dismiss() }
                     Spacer()
@@ -329,9 +396,11 @@ struct KeyDiffView: View {
             .padding(.horizontal, 14)
             .frame(height: 44)
             Divider()
+            if items.count > 1 { tabBar }
             if let d = usb.diff(playlist, in: key) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        summary(key: key, playlist: playlist, diff: d)
                         group("À exporter sur la clé", "Dans la playlist Rekordbox, pas encore sur la clé",
                               icon: "plus.circle.fill", color: .green, d.toExport)
                         group("Seulement sur la clé", "Retirés de la playlist dans Rekordbox depuis l'export",
@@ -355,8 +424,16 @@ struct KeyDiffView: View {
                 Divider()
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(d.isEmpty ? "Mêmes morceaux des deux côtés."
-                             : "Pour aligner la clé : exporte cette playlist sur la clé depuis Rekordbox.")
+                        if d.isEmpty {
+                            Label("À jour : mêmes morceaux des deux côtés.", systemImage: "checkmark.circle.fill")
+                                .foregroundStyle(.green)
+                        } else {
+                            Text("Pour aligner la clé : exporte cette playlist depuis Rekordbox, puis relis la clé.")
+                        }
+                        if let rereadAt {
+                            Text("Clé relue à \(rereadAt.formatted(Date.FormatStyle(date: .omitted, time: .standard).locale(Locale(identifier: "fr_FR")))).")
+                                .foregroundStyle(.secondary)
+                        }
                         if !key.connected {
                             Text("Clé débranchée : comparaison avec sa copie du \(key.lastSeen.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "fr_FR")))).")
                                 .foregroundStyle(.secondary)
@@ -364,6 +441,19 @@ struct KeyDiffView: View {
                     }
                     .font(.callout)
                     Spacer()
+                    if key.connected {
+                        Button {
+                            reread()
+                        } label: {
+                            if rereading {
+                                ProgressView().controlSize(.small).frame(width: 80)
+                            } else {
+                                Label("Relire la clé", systemImage: "arrow.clockwise")
+                            }
+                        }
+                        .disabled(rereading)
+                        .help("Relit la clé maintenant, par exemple après un export depuis Rekordbox")
+                    }
                     Button("OK") { dismiss() }.keyboardShortcut(.defaultAction)
                 }
                 .padding(14)
@@ -373,6 +463,81 @@ struct KeyDiffView: View {
         .background(WindowTint(color: theme.current.content, scheme: theme.current.colorScheme))
         .preferredColorScheme(theme.current.colorScheme)
         .tint(theme.current.accent)
+    }
+
+    /// One tab per playlist, with its full path; ✓ once it is up to date.
+    private var tabBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(items.indices, id: \.self) { i in
+                    let (k, p) = live(items[i])
+                    let done = usb.diff(p, in: k)?.isEmpty ?? false
+                    Button {
+                        tab = i
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: done ? "checkmark.circle.fill" : "arrow.triangle.2.circlepath")
+                                .foregroundStyle(done ? .green : .orange)
+                            Text(path(items[i])).lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(i == tab ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .fontWeight(i == tab ? .semibold : .regular)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// Counts on both sides, what TagSync read, and why Rekordbox may show something else.
+    private func summary(key: USBKey, playlist: Playlist, diff: KeyDiff) -> some View {
+        let fr = Locale(identifier: "fr_FR")
+        let rb = usb.rekordboxPlaylist(for: playlist, in: key)
+        let onKey = playlist.trackIds.count + (key.unmatched[playlist.id]?.count ?? 0)
+        return VStack(alignment: .leading, spacing: 8) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 3) {
+                GridRow {
+                    Text("Sur la clé").foregroundStyle(.secondary)
+                    Text("\(onKey) morceau\(onKey > 1 ? "x" : "")").monospacedDigit()
+                }
+                GridRow {
+                    Text("Dans Rekordbox").foregroundStyle(.secondary)
+                    Text("\(rb?.trackIds.count ?? 0) morceau\((rb?.trackIds.count ?? 0) > 1 ? "x" : "")").monospacedDigit()
+                }
+                GridRow {
+                    Text("Dossier").foregroundStyle(.secondary)
+                    Text(key.rekordboxPath(playlist).isEmpty ? "—" : key.rekordboxPath(playlist).replacingOccurrences(of: "/", with: " › "))
+                }
+                GridRow {
+                    Text("Export lu").foregroundStyle(.secondary)
+                    Text(key.readAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(fr)))
+                }
+            }
+            .font(.callout)
+            Text("TagSync lit la base « export.pdb » de la clé : celle que lisent les XDJ et les CDJ jusqu'au CDJ-3000.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func reread() {
+        rereading = true
+        usb.rescan(force: true)
+        Task {
+            try? await Task.sleep(for: .seconds(1.2))   // the read runs in the background (~0.3 s)
+            rereading = false
+            rereadAt = .now
+        }
     }
 
     @ViewBuilder
@@ -387,6 +552,10 @@ struct KeyDiffView: View {
                     HStack(spacing: 8) {
                         Text(items[i].title).lineLimit(1)
                         Text(items[i].artist).foregroundStyle(.secondary).lineLimit(1)
+                        if items[i].fileOnKey {
+                            Text("fichier déjà sur la clé, absent de cette playlist")
+                                .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                        }
                     }
                 }
             }
