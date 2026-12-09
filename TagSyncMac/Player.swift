@@ -1,4 +1,6 @@
+import AppKit
 import AVFoundation
+import MediaPlayer
 import Observation
 
 /// Plays the audio files straight from disk and moves on to the next track of the list
@@ -41,6 +43,7 @@ final class Player {
                 }
             }
         }
+        NowPlaying.setUp(self)
     }
 
     var progress: Double { duration > 0 ? min(time / duration, 1) : 0 }
@@ -101,7 +104,6 @@ final class Player {
             return
         }
         errorMessage = nil
-        Task { @MainActor in await Covers.shared.lookup(track) }   // no cover in the file? look online
         let item = AVPlayerItem(url: url)
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime,
@@ -113,21 +115,37 @@ final class Player {
         time = 0
         duration = Double(track.duration)
         if startFraction > 0, track.duration > 0 {
+            time = Double(track.duration) * startFraction
             player.seek(to: CMTime(seconds: Double(track.duration) * startFraction, preferredTimescale: 600))
         }
-        player.play()
         isPlaying = true
+        NowPlaying.started(track, player: self)
+        player.play()
     }
 
     private func trackEnded() {
         if autoAdvance, next() { return }
         isPlaying = false
+        NowPlaying.update(self)
     }
 
     func togglePlay() {
-        guard current != nil else { return }
-        if isPlaying { player.pause() } else { player.play() }
-        isPlaying.toggle()
+        if isPlaying { pause() } else { resume() }
+    }
+
+    func pause() {
+        guard current != nil, isPlaying else { return }
+        player.pause()
+        isPlaying = false
+        NowPlaying.update(self)
+    }
+
+    func resume() {
+        guard current != nil, !isPlaying else { return }
+        NowPlaying.otherPlayersPause()
+        player.play()
+        isPlaying = true
+        NowPlaying.update(self)
     }
 
     @discardableResult
@@ -155,6 +173,7 @@ final class Player {
         let t = max(0, min(fraction, 0.999)) * duration
         time = t
         player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        NowPlaying.update(self)
     }
 
     func skip(_ seconds: Double) {
@@ -166,5 +185,98 @@ final class Player {
     func updateQueue(_ list: [Track]) {
         guard current != nil else { return }
         queue = list.filter(\.playable)
+    }
+}
+
+/// Makes TagSync a "now playing" app of the Mac, like Music or Spotify: Control Center,
+/// the media keys, AirPods and apps such as boring.notch see and control it. And only one
+/// player plays at a time: Music or Spotify starting pauses TagSync, TagSync starting pauses them.
+@MainActor
+private enum NowPlaying {
+    private static var observers: [NSObjectProtocol] = []
+
+    static func setUp(_ player: Player) {
+        let c = MPRemoteCommandCenter.shared()
+        func on(_ command: MPRemoteCommand, _ action: @escaping @MainActor (Player) -> Void) {
+            command.isEnabled = true
+            command.addTarget { [weak player] _ in
+                Task { @MainActor in if let player { action(player) } }
+                return .success
+            }
+        }
+        on(c.playCommand) { $0.resume() }
+        on(c.pauseCommand) { $0.pause() }
+        on(c.togglePlayPauseCommand) { $0.togglePlay() }
+        on(c.nextTrackCommand) { $0.next() }
+        on(c.previousTrackCommand) { $0.previous() }
+        c.changePlaybackPositionCommand.isEnabled = true
+        c.changePlaybackPositionCommand.addTarget { [weak player] event in
+            guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let seconds = e.positionTime
+            Task { @MainActor in
+                if let player, player.duration > 0 { player.seek(to: seconds / player.duration) }
+            }
+            return .success
+        }
+
+        // Music and Spotify announce every play / pause to the whole Mac.
+        for name in ["com.apple.Music.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
+            observers.append(DistributedNotificationCenter.default().addObserver(
+                forName: Notification.Name(name), object: nil, queue: .main) { [weak player] note in
+                guard note.userInfo?["Player State"] as? String == "Playing" else { return }
+                MainActor.assumeIsolated { player?.pause() }
+            })
+        }
+    }
+
+    static func started(_ track: Track, player: Player) {
+        otherPlayersPause()
+        update(player)
+        Task { @MainActor in
+            await Covers.shared.lookup(track)   // no cover in the file? look online
+            var image = await Artwork.image(for: track)
+            if image == nil { image = Covers.shared.cached(track) }
+            guard let image, player.current?.id == track.id,
+                  var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else { return }
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        }
+    }
+
+    static func update(_ player: Player) {
+        let center = MPNowPlayingInfoCenter.default()
+        guard let t = player.current else {
+            center.nowPlayingInfo = nil
+            center.playbackState = .stopped
+            return
+        }
+        var info = center.nowPlayingInfo ?? [:]
+        if info[MPMediaItemPropertyPersistentID] as? String != t.id {
+            info = [MPMediaItemPropertyPersistentID: t.id]   // new track: drop the old cover
+        }
+        info[MPMediaItemPropertyTitle] = t.title
+        info[MPMediaItemPropertyArtist] = t.artist
+        info[MPMediaItemPropertyAlbumTitle] = t.album
+        info[MPMediaItemPropertyPlaybackDuration] = player.duration > 0 ? player.duration : Double(t.duration)
+        info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.time
+        info[MPNowPlayingInfoPropertyPlaybackRate] = player.isPlaying ? 1.0 : 0.0
+        info[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
+        center.nowPlayingInfo = info
+        center.playbackState = player.isPlaying ? .playing : .paused
+    }
+
+    /// Pauses Music and Spotify if they are open and playing (never launches them).
+    static func otherPlayersPause() {
+        let apps = [("com.apple.Music", "Music"), ("com.spotify.client", "Spotify")]
+        let running = apps.filter { !NSRunningApplication.runningApplications(withBundleIdentifier: $0.0).isEmpty }
+        guard !running.isEmpty else { return }
+        let ids = running.map(\.0)
+        Task.detached(priority: .userInitiated) {
+            for id in ids {
+                let src = "tell application id \"\(id)\" to if player state is playing then pause"
+                var error: NSDictionary?
+                NSAppleScript(source: src)?.executeAndReturnError(&error)
+            }
+        }
     }
 }

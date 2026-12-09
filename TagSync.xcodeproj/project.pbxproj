@@ -621,6 +621,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "TagSync met Musique ou Spotify en pause quand tu lances un morceau.";
+				CODE_SIGN_ENTITLEMENTS = TagSyncMac/TagSyncMac.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -651,6 +653,8 @@
 				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				INFOPLIST_KEY_NSAppleMusicUsageDescription = "TagSync lit les fichiers audio de ta bibliothèque pour te les faire écouter.";
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "TagSync met Musique ou Spotify en pause quand tu lances un morceau.";
+				CODE_SIGN_ENTITLEMENTS = TagSyncMac/TagSyncMac.entitlements;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
