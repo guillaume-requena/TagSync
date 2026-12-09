@@ -284,23 +284,35 @@ final class USBKeys {
 
 /// Finds a key's track in the library: same title + artist, else same file name.
 struct TrackIndex: Sendable {
+    private var byPlace: [String: String] = [:]
     private var byTitleArtist: [String: String] = [:]
     private var byFile: [String: String] = [:]
 
     init(_ tracks: [Track]) {
         for t in tracks {
+            byPlace[Self.place(t.path)] = byPlace[Self.place(t.path)] ?? t.id
             byTitleArtist[Self.key(t.title, t.artist)] = byTitleArtist[Self.key(t.title, t.artist)] ?? t.id
-            let file = (t.path as NSString).lastPathComponent.lowercased()
+            let file = Self.norm((t.path as NSString).lastPathComponent)
             byFile[file] = byFile[file] ?? t.id
         }
     }
 
+    /// Same place first (artist/album/file: tells apart two copies of one track, "… 1.mp3"),
+    /// then same title + artist (file renamed since the export), then same file name.
     func match(_ t: PDB.Track) -> String? {
-        byTitleArtist[Self.key(t.title, t.artist)] ?? byFile[(t.path as NSString).lastPathComponent.lowercased()]
+        byPlace[Self.place(t.path)] ?? byTitleArtist[Self.key(t.title, t.artist)]
+            ?? byFile[Self.norm((t.path as NSString).lastPathComponent)]
     }
 
+    /// The last three path components: "WILDERÍCH/Dancing In The Dark/01 Dancing In The Dark 1.mp3".
+    private static func place(_ path: String) -> String {
+        norm(path.split(separator: "/").suffix(3).joined(separator: "/"))
+    }
+
+    private static func norm(_ s: String) -> String { s.precomposedStringWithCanonicalMapping.lowercased() }
+
     private static func key(_ title: String, _ artist: String) -> String {
-        "\(title.trimmingCharacters(in: .whitespaces).lowercased())\u{1F}\(artist.trimmingCharacters(in: .whitespaces).lowercased())"
+        "\(norm(title.trimmingCharacters(in: .whitespaces)))\u{1F}\(norm(artist.trimmingCharacters(in: .whitespaces)))"
     }
 }
 
