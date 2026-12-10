@@ -6,6 +6,8 @@ struct TrackTableView: View {
     @Binding var selection: Set<Track.ID>
     @AppStorage("playOnSelect") private var playOnSelect = true
     @State private var sortOrder: [KeyPathComparator<Track>] = []
+    /// Column order (drag a header) and hidden columns (right-click a header), kept between launches.
+    @AppStorage("trackTableColumns") private var columns = TableColumnCustomization<Track>()
     @State private var bulk = BulkChange()
     @FocusState private var focused: Bool
     var keyboard = KeyboardFocus.shared
@@ -22,7 +24,7 @@ struct TrackTableView: View {
     var body: some View {
         let rows = self.rows
         let generation = bulk.generation(for: rows)
-        Table(of: Track.self, selection: $selection, sortOrder: $sortOrder) {
+        Table(of: Track.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
             TableColumn("   Titre", value: \.title) { t in
                 Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
                     // In the left margin (the title and its header are moved in a little for it):
@@ -31,29 +33,40 @@ struct TrackTableView: View {
                     .padding(.leading, 10)
             }
             .width(min: 140, ideal: 240)
+            .customizationID("title")
+            // The playing icon sits in the margin left of the title: it stays the first column.
+            .disabledCustomizationBehavior([.reorder, .visibility])
             TableColumn("Artiste", value: \.artist).width(min: 100, ideal: 170)
+                .customizationID("artist")
             TableColumn("BPM", value: \.bpm) { t in Text(t.bpmText).monospacedDigit() }
                 .width(min: 36, ideal: 44)
+                .customizationID("bpm")
             TableColumn("Clé", value: \.key) { t in
                 KeyBadge(key: t.key,
                          match: player.current.map { Camelot.match(t.key, playing: $0.key) } ?? .none,
                          isPlaying: player.current?.id == t.id)
             }
             .width(min: 34, ideal: 40)
+            .customizationID("key")
             TableColumn("Genre", value: \.genre).width(min: 60, ideal: 110)
+                .customizationID("genre")
             TableColumn("Label", value: \.label).width(min: 60, ideal: 110)
+                .customizationID("label")
             TableColumn("Note", value: \.rating) { t in
                 RatingView(rating: t.rating) { library.setRating($0, for: t.id) }
             }
             .width(min: 70, ideal: 76)
+            .customizationID("rating")
             TableColumn("Tags", value: \.tagsText) { t in
                 Text(t.tagsText).foregroundStyle(.secondary).lineLimit(1)
             }
             .width(min: 80, ideal: 220)
+            .customizationID("tags")
             TableColumn("Durée", value: \.duration) { t in
                 Text(t.durationText).monospacedDigit().foregroundStyle(.secondary)
             }
             .width(min: 40, ideal: 48)
+            .customizationID("duration")
         } rows: {
             ForEach(rows) { t in
                 TableRow(t)
