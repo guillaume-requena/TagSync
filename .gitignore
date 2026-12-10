@@ -48,3 +48,7 @@ __pycache__/
 
 # ── Builds to share (scripts/make_dmg.sh) ─────────────────────────────────────
 dist/
+
+# ── Design ───────────────────────────────────────────────────────────────────
+# Preview written by design/make_icon.py each time it runs.
+design/icon_preview.png
