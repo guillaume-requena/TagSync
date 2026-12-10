@@ -328,6 +328,27 @@ final class Library {
         return nil
     }
 
+    /// Deletes tracks from the library: gone here at once, then from Rekordbox (with a backup, when
+    /// it is closed, playlists included) and from Music.app, the file going to the Trash.
+    func deleteTracks(_ ids: [String]) {
+        let gone = ids.compactMap { byId[$0] }
+        guard !gone.isEmpty else { return }
+        let set = Set(gone.map(\.id))
+        if let playing = Player.shared.current, set.contains(playing.id), !Player.shared.next() {
+            Player.shared.pause()
+        }
+        tracks.removeAll { set.contains($0.id) }
+        for id in set { byId[id] = nil }
+        for i in playlists.indices where playlists[i].trackIds.contains(where: set.contains) {
+            playlists[i].trackIds.removeAll(where: set.contains)
+        }
+        push(gone.map { t in
+            var c = BridgeAPI.Change(title: t.title, artist: t.artist)
+            c.delete = .init(path: t.path)
+            return c
+        })
+    }
+
     private func update(_ t: Track) {
         byId[t.id] = t
         if let i = tracks.firstIndex(where: { $0.id == t.id }) { tracks[i] = t }

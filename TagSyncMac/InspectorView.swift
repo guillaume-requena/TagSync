@@ -6,6 +6,7 @@ struct InspectorView: View {
     var library = Library.shared
     @State private var newTag: [TagCategory: String] = [:]
     @State private var audio: AudioFileInfo?
+    @State private var toDelete: [String]?
 
     var player = Player.shared
 
@@ -58,14 +59,21 @@ struct InspectorView: View {
                         if !Task.isCancelled { audio = read }
                     }
 
-                    Button {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t.path)])
-                    } label: {
-                        Label("Afficher dans le Finder", systemImage: "folder")
+                    HStack {
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: t.path)])
+                        } label: {
+                            Label("Afficher dans le Finder", systemImage: "folder")
+                        }
+                        .disabled(!t.playable)
+                        .help(t.path)
+                        Spacer()
+                        Button(role: .destructive) { toDelete = [t.id] } label: {
+                            Label("Supprimer", systemImage: "trash")
+                        }
+                        .help("Supprimer ce morceau de ta bibliothèque (Rekordbox, Musique, fichier à la corbeille)")
                     }
                     .controlSize(.small)
-                    .disabled(!t.playable)
-                    .help(t.path)
 
                     HStack {
                         Text("Note").foregroundStyle(.secondary)
@@ -102,6 +110,7 @@ struct InspectorView: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .confirmDelete($toDelete)
         } else {
             PanelPlaceholder(icon: "music.note",
                              title: selection.isEmpty ? "Aucun morceau sélectionné" : "\(selection.count) morceaux sélectionnés",

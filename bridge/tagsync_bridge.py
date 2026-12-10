@@ -672,6 +672,14 @@ def overlay_pending(library: dict, queue: list[dict]) -> dict:
     if not queue:
         return library
     result = dict(library)
+    # Tracks waiting to be deleted: gone from the library and every playlist already.
+    doomed = {q["delete"]["path"] for q in queue if q.get("delete")}
+    if doomed:
+        gone = {t["id"] for t in library["tracks"] if t.get("path") in doomed}
+        result["tracks"] = [t for t in library["tracks"] if t["id"] not in gone]
+        result["playlists"] = [{**p, "trackIds": [i for i in p.get("trackIds", []) if i not in gone]}
+                               for p in library["playlists"]]
+        library = result
     ops = [q for q in queue if q.get("kind") == "playlist"]
     queue = [q for q in queue if q.get("kind") != "playlist"]
     if ops:
@@ -771,6 +779,12 @@ def validate_change(c) -> dict:
         if not new_title and not new_artist:
             raise BadRequest("rename needs a 'title' or an 'artist'")
         out["rename"] = {"title": new_title, "artist": new_artist}
+    # Remove the track from Rekordbox (every entry of this file), then from Music.app, file to the Trash.
+    if c.get("delete"):
+        path = str((c["delete"] or {}).get("path") or "") if isinstance(c["delete"], dict) else ""
+        if not path.startswith("/"):
+            raise BadRequest("delete needs the track's absolute 'path'")
+        out["delete"] = {"path": path}
     # Who made the change: the Mac app says so, everything else is the phone.
     out["source"] = "mac" if c.get("source") == "mac" else "phone"
     # A file that moved on disk (e.g. Music re-sorted it into its album folder).
@@ -952,6 +966,41 @@ def apply_in_order(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
     return results
 
 
+# Rows that belong to one track (ContentID), removed with it as Rekordbox does when you delete
+# a track from the collection. Playlists and histories are renumbered so no gap is left.
+_CONTENT_ROWS = ("DjmdSongMyTag", "DjmdCue", "ContentCue", "ContentFile", "DjmdSongSampler",
+                 "DjmdSongHotCueBanklist", "DjmdSongRelatedTracks", "DjmdSongTagList",
+                 "DjmdActiveCensor", "ContentActiveCensor", "DjmdMixerParam")
+
+
+def delete_content(db: Rekordbox6Database, content) -> None:
+    """Delete one track from the Rekordbox collection, inside the current transaction
+    (pyrekordbox's own remove_from_playlist commits on its own, so it isn't used)."""
+    from pyrekordbox.db6 import tables
+    now = dt.datetime.now()
+    for table, list_col in ((tables.DjmdSongPlaylist, "PlaylistID"), (tables.DjmdSongHistory, "HistoryID")):
+        for row in db.query(table).filter(table.ContentID == content.ID).all():
+            parent, number = getattr(row, list_col), row.TrackNo
+            db.delete(row)
+            db.flush()
+            later = (db.query(table).filter(getattr(table, list_col) == parent, table.TrackNo > number)
+                     .order_by(table.TrackNo).all())
+            with db.registry.disabled():
+                for other in later:
+                    other.TrackNo -= 1
+                    other.updated_at = now
+            if later:
+                db.registry.on_move(later)
+    for name in _CONTENT_ROWS:
+        table = getattr(tables, name, None)
+        if table is None or not hasattr(table, "ContentID"):
+            continue
+        for row in db.query(table).filter(table.ContentID == content.ID).all():
+            db.delete(row)
+    db.delete(content)
+    db.flush()
+
+
 def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
     my_tags = list(db.get_my_tag())
     cat_ids = section_ids(my_tags)
@@ -977,6 +1026,21 @@ def apply_changes(db: Rekordbox6Database, queue: list[dict]) -> list[dict]:
     for change in queue:
         res = {"id": change.get("id"), "title": change["title"], "artist": change["artist"],
                "added": [], "removed": [], "createdTags": []}
+        if change.get("delete"):
+            path = change["delete"]["path"]
+            found = by_path.pop(path, [])
+            if not found:
+                res["status"] = "not_found"
+            else:
+                for content in found:
+                    delete_content(db, content)
+                    for key, c in list(contents.items()):
+                        if c is content:
+                            del contents[key]
+                res["deleted"] = {"path": path, "entries": len(found)}
+                res["status"] = "applied"
+            results.append(res)
+            continue
         if change.get("relocate"):
             r = change["relocate"]
             found = by_path.pop(r["from"], [])
@@ -1129,11 +1193,13 @@ def summarise(results: list[dict], music: dict | None = None) -> str:
     genres = sum(1 for r in applied if "genre" in r)
     labels = sum(1 for r in applied if "label" in r)
     renamed = sum(1 for r in applied if "renamed" in r)
+    deleted = sum(1 for r in applied if "deleted" in r)
     if lists and not results:
         return f"{len(lists)} playlist(s) written"
     return (f"{len(applied)} track(s) updated: +{added} tag(s), -{removed} tag(s), "
             f"{ratings} rating(s), {genres} genre(s), {labels} label(s)"
             + (f", {renamed} renamed" if renamed else "")
+            + (f", {deleted} deleted" if deleted else "")
             + f"; {len(missing)} not found"
             + (f"; {len(lists)} playlist(s) written" if lists else "")
             + music_summary(music))
@@ -1146,8 +1212,13 @@ def music_summary(music: dict | None) -> str:
         return ""
     if music["status"] == "error":
         return f" | Music.app: error ({music.get('error', '')[:80]})"
+    d = music.get("deleted")
+    gone = (f" | deleted: {d['removedFromMusic']} from Music.app, {d['trashed']} file(s) to the Trash"
+            + (f", errors: {'; '.join(d['errors'])[:120]}" if d["errors"] else "")) if d else ""
+    if "updated" not in music:
+        return gone
     return (f" | Music.app: {music['updated']} updated, {len(music['notFound'])} not found, "
-            f"{len(music['ambiguous'])} ambiguous; labels in files: {music['labelsWritten']}")
+            f"{len(music['ambiguous'])} ambiguous; labels in files: {music['labelsWritten']}" + gone)
 
 
 def build_music_script(updates: list[dict], write: bool) -> str:
@@ -1205,16 +1276,72 @@ def run_music_script(updates: list[dict], write: bool) -> list[tuple[str, int, s
     return rows
 
 
+def delete_files(deleted: list[dict]) -> dict:
+    """Tracks deleted from Rekordbox: out of Music.app too, and their file to the Trash
+    (Music moves the files it manages there itself; any other file goes with /usr/bin/trash)."""
+    from tagsync_to_itunes import escape_as
+    out = {"removedFromMusic": 0, "trashed": 0, "errors": []}
+    for d in deleted:
+        path = d["path"]
+        existed = Path(path).exists()
+        t, a, p = escape_as(d["title"]), escape_as(d["artist"]), escape_as(path)
+        script = "\n".join([
+            'tell application "Music"',
+            # Found by its file: Music's name can differ from Rekordbox's (a title fixed in Rekordbox
+            # only). Looked for among the same artist's tracks, then the same title's, then all.
+            f'    set _ms to (every file track of library playlist 1 whose artist is "{a}")',
+            f'    if (count of _ms) is 0 then set _ms to (every file track of library playlist 1 whose name is "{t}")',
+            '    set _n to 0',
+            '    repeat with _c in _ms',
+            '        try',
+            f'            if POSIX path of ((location of _c) as alias) is "{p}" then',
+            '                delete _c',
+            '                set _n to _n + 1',
+            '            end if',
+            '        end try',
+            '    end repeat',
+            '    if _n is 0 then',
+            '        repeat with _c in (every file track of library playlist 1)',
+            '            try',
+            f'                if POSIX path of ((location of _c) as alias) is "{p}" then',
+            '                    delete _c',
+            '                    set _n to _n + 1',
+            '                end if',
+            '            end try',
+            '        end repeat',
+            '    end if',
+            '    return _n',
+            'end tell'])
+        try:
+            proc = subprocess.run(["osascript", "-"], input=script, capture_output=True, text=True, timeout=120)
+            if proc.returncode == 0 and proc.stdout.strip().isdigit():
+                out["removedFromMusic"] += int(proc.stdout.strip())
+            elif proc.returncode != 0:
+                out["errors"].append(f"Music: {proc.stderr.strip()[:120]}")
+        except Exception as exc:
+            out["errors"].append(f"Music: {exc}")
+        if Path(path).exists():
+            proc = subprocess.run(["/usr/bin/trash", path], capture_output=True, text=True)
+            if proc.returncode != 0:
+                out["errors"].append(f"trash: {proc.stderr.strip()[:120]}")
+        if existed and not Path(path).exists():
+            out["trashed"] += 1
+    return out
+
+
 def sync_music(results: list[dict]) -> dict:
     """After a Rekordbox write: set the same rating/genre in Music.app and write the
     label into the audio file (TPUB / Publisher), so a later "Get Track Info from
-    iTunes" in Rekordbox doesn't bring back old values."""
+    iTunes" in Rekordbox doesn't bring back old values. Deleted tracks leave Music too."""
+    deleted = [{"title": r["title"], "artist": r["artist"], "path": r["deleted"]["path"]}
+               for r in results if r.get("status") == "applied" and r.get("deleted")]
+    files = delete_files(deleted) if deleted else None
     updates = [{"title": r["title"], "artist": r["artist"], **r["music"]}
                for r in results if r.get("status") == "applied" and r.get("music")]
     if not updates:
-        return {"status": "nothing_to_do"}
+        return {"status": "done", "deleted": files} if files else {"status": "nothing_to_do"}
     out = {"status": "done", "updated": 0, "notFound": [], "ambiguous": [], "errors": [],
-           "labelsWritten": 0, "labelErrors": []}
+           "labelsWritten": 0, "labelErrors": [], **({"deleted": files} if files else {})}
     music_updates = [u for u in updates if u.get("rating") or u.get("genre")]
     if music_updates:
         try:

@@ -304,8 +304,11 @@ enum BridgeAPI {
         var genre: String? = nil
         var label: String? = nil
         var album: String? = nil
+        /// Removes the track (this file) from Rekordbox and Music.app; the file goes to the Trash.
+        var delete: Delete? = nil
         var source = "mac"
     }
+    struct Delete: Encodable { let path: String }
 
     static func send(changes: [Change]) async throws {
         _ = try await send("/changes", method: "POST", body: ["changes": changes])

@@ -9,6 +9,7 @@ struct TrackTableView: View {
     /// Column order (drag a header) and hidden columns (right-click a header), kept between launches.
     @AppStorage("trackTableColumns") private var columns = TableColumnCustomization<Track>()
     @State private var bulk = BulkChange()
+    @State private var toDelete: [String]?
     @FocusState private var focused: Bool
     var keyboard = KeyboardFocus.shared
 
@@ -123,6 +124,7 @@ struct TrackTableView: View {
             selection = []
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer(rows) }
+        .confirmDelete($toDelete)
         .onChange(of: library.source) { _, _ in sortOrder = [] }
     }
 
@@ -176,6 +178,11 @@ struct TrackTableView: View {
         Button("Afficher dans le Finder") {
             let urls = ordered.compactMap { library.byId[$0]?.fileURL }
             NSWorkspace.shared.activateFileViewerSelecting(urls)
+        }
+        Divider()
+        Button(ordered.count > 1 ? "Supprimer \(ordered.count) morceaux de la bibliothèque…"
+                                 : "Supprimer de la bibliothèque…", role: .destructive) {
+            toDelete = ordered
         }
     }
 
