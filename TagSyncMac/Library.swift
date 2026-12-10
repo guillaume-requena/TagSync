@@ -225,7 +225,7 @@ final class Library {
     }
 
     var visibleTracks: [Track] {
-        let words = search.lowercased().split(separator: " ").map(String.init)
+        let words = Self.searchWords(search)
         let compatible = compatibleKey.map(Camelot.compatible(with:))
         return sourceTracks.filter { t in
             if t.rating < minRating { return false }
@@ -236,11 +236,25 @@ final class Library {
             if let compatible, !compatible.contains(t.key.uppercased()) { return false }
             if !requiredTags.isEmpty, !requiredTags.isSubset(of: Set(t.allTags)) { return false }
             if !words.isEmpty {
-                let hay = "\(t.title) \(t.artist) \(t.album) \(t.genre) \(t.label) \(t.tagsText)".lowercased()
+                let hay = Self.searchKey("\(t.title) \(t.artist) \(t.album) \(t.genre) \(t.label) \(t.tagsText)")
                 if !words.allSatisfy(hay.contains) { return false }
             }
             return true
         }
+    }
+
+    /// Search ignores case, accents and punctuation: « stacey chandler : all of my love » finds
+    /// « All Of My Love », « tzhuk » finds « t-Zhuk », « alizee » finds « Alizée ».
+    nonisolated static func searchKey(_ s: String) -> String {
+        let folded = s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        return String(folded.unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0) || CharacterSet.whitespaces.contains($0)
+        }.map(Character.init))
+    }
+
+    /// The words typed, in the same form as `searchKey` (a lone « : » or « - » is dropped).
+    nonisolated static func searchWords(_ s: String) -> [String] {
+        s.split(separator: " ").map { searchKey(String($0)) }.filter { !$0.isEmpty }
     }
 
     var genres: [String] {

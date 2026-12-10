@@ -9,9 +9,9 @@ struct BrowseColumn: View {
 
     var body: some View {
         let all = library.groups(kind)
-        let words = filter.lowercased().split(separator: " ").map(String.init)
+        let words = Library.searchWords(filter)
         let shown = words.isEmpty ? all : all.filter { g in
-            let hay = (g.id.isEmpty ? kind.noneTitle : g.id).lowercased()
+            let hay = Library.searchKey(g.id.isEmpty ? kind.noneTitle : g.id)
             return words.allSatisfy(hay.contains)
         }
         VStack(spacing: 0) {
