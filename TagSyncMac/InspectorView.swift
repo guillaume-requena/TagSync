@@ -221,6 +221,10 @@ struct CoverOffer: View {
         }
         // Selecting a track is enough: no need to play it for the search to start.
         .task(id: id) { await covers.lookup(track) }
+        // No cover in the file: paste the track's SoundCloud page (or an image address) to get one.
+        if !covers.hasOwn.contains(id), !covers.written.contains(id), !covers.searching.contains(id) {
+            LinkCover(track: track)
+        }
     }
 }
 
@@ -269,5 +273,48 @@ struct EditableValue: View {
     private func commit() {
         let v = text.trimmingCharacters(in: .whitespaces)
         if v.isEmpty { text = value } else if v != value { onCommit(v) }
+    }
+}
+
+/// « Coller un lien » under the artwork: a SoundCloud page or an image address → a cover to write.
+struct LinkCover: View {
+    let track: Track
+    var covers = Covers.shared
+    @State private var open = false
+    @State private var link = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if open {
+                HStack(spacing: 6) {
+                    TextField("Lien SoundCloud, Spotify ou YouTube", text: $link)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(fetch)
+                    Button("OK", action: fetch).disabled(link.isEmpty)
+                }
+                .controlSize(.small)
+                Text("Le lien du morceau sur SoundCloud, Spotify (album ou titre) ou YouTube, ou l'adresse d'une image.")
+                    .font(.caption).foregroundStyle(.tertiary)
+            } else {
+                Button {
+                    open = true
+                    if let s = NSPasteboard.general.string(forType: .string), s.contains("soundcloud.com") || s.contains("spotify.com") || s.contains("spotify.link")
+                        || s.contains("youtube.com") || s.contains("youtu.be") { link = s }
+                } label: {
+                    Label("Pochette depuis un lien (SoundCloud, Spotify, YouTube)…", systemImage: "link")
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
+            if let e = covers.error[track.id], covers.images[track.id] == nil {
+                Text(e).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .onChange(of: track.id) { _, _ in open = false; link = "" }
+    }
+
+    private func fetch() {
+        let l = link
+        Task { await covers.fromLink(track, link: l); if covers.images[track.id] != nil { open = false; link = "" } }
     }
 }
