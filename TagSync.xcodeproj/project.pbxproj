@@ -57,6 +57,7 @@
 		M024 /* TagWarnings.swift in Sources */ = {isa = PBXBuildFile; fileRef = N024 /* TagWarnings.swift */; };
 		M025 /* BridgeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = N025 /* BridgeInstaller.swift */; };
 		M026 /* USBKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = N026 /* USBKey.swift */; };
+		M043 /* Updates.swift in Sources */ = {isa = PBXBuildFile; fileRef = N043 /* Updates.swift */; };
 		M042 /* DeleteTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = N042 /* DeleteTracks.swift */; };
 		M041 /* ChallengeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N041 /* ChallengeView.swift */; };
 		M040 /* Challenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = N040 /* Challenge.swift */; };
@@ -120,6 +121,7 @@
 		N024 /* TagWarnings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagWarnings.swift; sourceTree = "<group>"; };
 		N025 /* BridgeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeInstaller.swift; sourceTree = "<group>"; };
 		N026 /* USBKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBKey.swift; sourceTree = "<group>"; };
+		N043 /* Updates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updates.swift; sourceTree = "<group>"; };
 		N042 /* DeleteTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteTracks.swift; sourceTree = "<group>"; };
 		N041 /* ChallengeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeView.swift; sourceTree = "<group>"; };
 		N040 /* Challenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Challenge.swift; sourceTree = "<group>"; };
@@ -240,6 +242,7 @@
 				N024 /* TagWarnings.swift */,
 				N025 /* BridgeInstaller.swift */,
 				N026 /* USBKey.swift */,
+				N043 /* Updates.swift */,
 				N042 /* DeleteTracks.swift */,
 				N041 /* ChallengeView.swift */,
 				N040 /* Challenge.swift */,
@@ -442,6 +445,7 @@
 				M024 /* TagWarnings.swift in Sources */,
 				M025 /* BridgeInstaller.swift in Sources */,
 				M026 /* USBKey.swift in Sources */,
+				M043 /* Updates.swift in Sources */,
 				M042 /* DeleteTracks.swift in Sources */,
 				M041 /* ChallengeView.swift in Sources */,
 				M040 /* Challenge.swift in Sources */,

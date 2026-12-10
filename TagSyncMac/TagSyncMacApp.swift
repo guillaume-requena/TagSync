@@ -9,6 +9,7 @@ struct TagSyncMacApp: App {
         Window("TagSync", id: "main") {
             ContentView()
                 .task { await library.refresh() }
+                .task { await Updates.shared.checkIfDue() }
         }
         // The window can't be (or reopen) narrower than the content: otherwise the sidebar
         // comes up shifted and cut off at launch.

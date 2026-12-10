@@ -20,7 +20,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var theme = Theme.shared
     private enum Pane: String, CaseIterable, Identifiable {
-        case appearance, tags, labels, challenge, usb, iphone
+        case appearance, tags, labels, challenge, usb, iphone, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -30,6 +30,7 @@ struct SettingsView: View {
             case .challenge: "Défi"
             case .usb: "Clés USB"
             case .iphone: "iPhone"
+            case .about: "À propos"
             }
         }
     }
@@ -66,7 +67,13 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 ForEach(Pane.allCases) { p in
                     Button { pane = p } label: {
-                        Text(p.title)
+                        HStack(spacing: 6) {
+                            Text(p.title)
+                            // A newer version on GitHub: a dot on « À propos ».
+                            if p == .about, Updates.shared.updateAvailable {
+                                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                            }
+                        }
                             .fontWeight(.medium)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14)
@@ -107,6 +114,8 @@ struct SettingsView: View {
                 case .iphone:
                     PhoneSetupView()
                         .padding(20)
+                case .about:
+                    AboutView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
