@@ -58,11 +58,25 @@ struct SidebarView: View {
         return Set(library.playlists.filter { $0.trackIds.contains(id) }.map(\.id))
     }
 
+    /// Tracks left to tag today for the day's goal (nothing once it is met or on a rest day).
+    private var challengeBadge: Int {
+        let c = Challenge.shared
+        guard library.loadedOnce else { return 0 }
+        let quota = c.quotaToday(untagged: library.tracks.filter { !Challenge.isTagged($0) }.count)
+        return max(quota - c.doneToday, 0)
+    }
+
     var body: some View {
         let playingIn = self.playingIn
         let stale = staleOnKey
         let tree = PlaylistFolder.tree(library.playlists.filter { !library.isEditable($0) })
         List(selection: Binding(get: { library.source }, set: { library.source = $0 ?? .library })) {
+            Section {
+                Label("Défi", systemImage: "flame")
+                    .badge(challengeBadge)
+                    .tag(Source.challenge)
+            }
+
             Section("Bibliothèque") {
                 Label("Ajouts récents", systemImage: "clock").tag(Source.recent)
                 Label(BrowseKind.artists.title, systemImage: BrowseKind.artists.icon)

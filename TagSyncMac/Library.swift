@@ -5,6 +5,7 @@ enum Source: Hashable {
     case library            // « Morceaux »: every track
     case recent             // « Ajouts récents »
     case unplaced           // « Hors playlists »: in no playlist (so not on the USB key)
+    case challenge          // « Défi »: tag a few tracks a day
     case browse(BrowseKind) // Artistes, Albums, Genres, Labels
     case playlist(String)   // Playlist.id
 }
@@ -173,6 +174,7 @@ final class Library {
         case .library: "Morceaux"
         case .recent: "Ajouts récents"
         case .unplaced: "Hors playlists"
+        case .challenge: "Défi"
         case .browse(let k): browseSelection[k].map { $0.isEmpty ? k.noneTitle : $0 } ?? k.title
         case .playlist: currentPlaylist?.name ?? "Bibliothèque"
         }
@@ -192,6 +194,8 @@ final class Library {
             return Array(tracks.sorted { $0.addedAt > $1.addedAt }.prefix(Self.recentCount))
         case .unplaced:
             return unplacedTracks
+        case .challenge:
+            return []
         case .browse(let k):
             guard let v = browseSelection[k] else { return [] }
             return tracks.filter { k.value(of: $0) == v }

@@ -27,6 +27,7 @@ struct InspectorView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(t.title).font(.headline).textSelection(.enabled)
                             Text(t.artist).foregroundStyle(.secondary).textSelection(.enabled)
+                            OnKeyBadge(trackId: t.id)
                         }
                         Spacer(minLength: 4)
                         AddToSetButton(trackId: t.id)
@@ -282,6 +283,23 @@ struct EditableValue: View {
     private func commit() {
         let v = text.trimmingCharacters(in: .whitespaces)
         if v.isEmpty { text = value } else if v != value { onCommit(v) }
+    }
+}
+
+/// Under the artist: the USB keys this track is on (as exported, plugged in or not).
+struct OnKeyBadge: View {
+    let trackId: String
+    var usb = USBKeys.shared
+
+    var body: some View {
+        let keys = usb.keys.filter { $0.keyTracks[trackId] != nil }
+        if !keys.isEmpty {
+            Label("Sur la clé \(keys.map(\.name).joined(separator: ", "))", systemImage: "externaldrive.fill")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+                .help("Ce morceau est dans une playlist exportée sur la clé.")
+        }
     }
 }
 

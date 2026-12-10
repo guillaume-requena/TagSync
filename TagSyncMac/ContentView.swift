@@ -17,6 +17,11 @@ struct ContentView: View {
             // It lives in the detail column so the sidebar keeps the system's floating look.
             VStack(spacing: 0) {
             HStack(spacing: 0) {
+            if library.source == .challenge {
+                // Défi: the whole width, no filters or side panel, so nothing distracts from tagging.
+                if library.loadedOnce { ChallengeView() }
+                else { ProgressView("Lecture de la bibliothèque Rekordbox…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+            } else {
             // Artistes / Albums / Genres / Labels: their list first, then the tracks of the one picked.
             if case .browse(let kind) = library.source {
                 BrowseColumn(kind: kind)
@@ -71,8 +76,9 @@ struct ContentView: View {
                 .frame(width: showInspector ? 320 : 40)
                 .themeBackground(theme.current.panel)
             }
+            }
             // No player until something plays: the bar slides in with the first track.
-            if player.current != nil {
+            if player.current != nil, library.source != .challenge {
                 PlayerBar()
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

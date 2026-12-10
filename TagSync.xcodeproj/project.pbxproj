@@ -58,6 +58,8 @@
 		M025 /* BridgeInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = N025 /* BridgeInstaller.swift */; };
 		M026 /* USBKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = N026 /* USBKey.swift */; };
 		M042 /* DeleteTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = N042 /* DeleteTracks.swift */; };
+		M041 /* ChallengeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N041 /* ChallengeView.swift */; };
+		M040 /* Challenge.swift in Sources */ = {isa = PBXBuildFile; fileRef = N040 /* Challenge.swift */; };
 		M019 /* AddToSet.swift in Sources */ = {isa = PBXBuildFile; fileRef = N019 /* AddToSet.swift */; };
 		M020 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = N020 /* Theme.swift */; };
 		M021 /* BrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N021 /* BrowseView.swift */; };
@@ -119,6 +121,8 @@
 		N025 /* BridgeInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeInstaller.swift; sourceTree = "<group>"; };
 		N026 /* USBKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBKey.swift; sourceTree = "<group>"; };
 		N042 /* DeleteTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteTracks.swift; sourceTree = "<group>"; };
+		N041 /* ChallengeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeView.swift; sourceTree = "<group>"; };
+		N040 /* Challenge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Challenge.swift; sourceTree = "<group>"; };
 		N019 /* AddToSet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddToSet.swift; sourceTree = "<group>"; };
 		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		N021 /* BrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseView.swift; sourceTree = "<group>"; };
@@ -237,6 +241,8 @@
 				N025 /* BridgeInstaller.swift */,
 				N026 /* USBKey.swift */,
 				N042 /* DeleteTracks.swift */,
+				N041 /* ChallengeView.swift */,
+				N040 /* Challenge.swift */,
 				N019 /* AddToSet.swift */,
 				N020 /* Theme.swift */,
 				N021 /* BrowseView.swift */,
@@ -437,6 +443,8 @@
 				M025 /* BridgeInstaller.swift in Sources */,
 				M026 /* USBKey.swift in Sources */,
 				M042 /* DeleteTracks.swift in Sources */,
+				M041 /* ChallengeView.swift in Sources */,
+				M040 /* Challenge.swift in Sources */,
 				M019 /* AddToSet.swift in Sources */,
 				M020 /* Theme.swift in Sources */,
 				M021 /* BrowseView.swift in Sources */,

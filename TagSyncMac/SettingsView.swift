@@ -20,13 +20,14 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     var theme = Theme.shared
     private enum Pane: String, CaseIterable, Identifiable {
-        case appearance, tags, labels, usb, iphone
+        case appearance, tags, labels, challenge, usb, iphone
         var id: String { rawValue }
         var title: String {
             switch self {
             case .appearance: "Apparence"
             case .tags: "Tags"
             case .labels: "Labels"
+            case .challenge: "Défi"
             case .usb: "Clés USB"
             case .iphone: "iPhone"
             }
@@ -96,6 +97,9 @@ struct SettingsView: View {
                     TagSetupView()
                 case .labels:
                     LabelsSetupView()
+                        .padding(20)
+                case .challenge:
+                    ChallengeSetupView()
                         .padding(20)
                 case .usb:
                     USBKeysSetupView()
