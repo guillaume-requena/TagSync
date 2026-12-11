@@ -38,12 +38,18 @@ struct ChallengeView: View {
         let untagged = library.tracks.filter { !Challenge.isTagged($0) }.count
         challenge.startSession(quota: challenge.quotaToday(untagged: untagged))
         summary = nil
-        session = ChallengeSession(ids: ids, doneTodayAtStart: challenge.doneToday)
+        // Its first track plays before the session shows: no « Reprendre » cover flashing over
+        // the music that was playing.
+        var s = ChallengeSession(ids: ids, doneTodayAtStart: challenge.doneToday)
+        if let t = library.byId[ids[0]], t.playable { Player.shared.play(t, in: [t]) }
+        s.started1st = true
+        session = s
     }
 
     private func finish(_ s: ChallengeSession) {
         challenge.addTime(Int(Date.now.timeIntervalSince(s.started)))
-        Player.shared.pause()
+        // The session's music stops with it; other music started meanwhile goes on.
+        if let id = Player.shared.current?.id, s.ids.contains(id) { Player.shared.pause() }
         session = nil
         summary = s.done.isEmpty ? nil : s
     }
@@ -56,6 +62,8 @@ struct ChallengeSession: Identifiable {
     var index = 0
     var done: [String] = []
     var skipped = 0
+    /// Its first track was started (« Commencer »): coming back later doesn't take over the music.
+    var started1st = false
     let started = Date.now
     /// The day's count when the session started (to tell when the goal is reached).
     var doneTodayAtStart: Int
@@ -224,22 +232,53 @@ private struct ChallengeSessionView: View {
         session.ids.indices.contains(session.index) ? library.byId[session.ids[session.index]] : nil
     }
 
+    /// Other music than the session's, listened to half-way: the session waits under a cover.
+    private var elsewhere: Track? {
+        guard let other = player.current, !session.ids.contains(other.id) else { return nil }
+        return other
+    }
+
+    private func resumeCover(_ other: Track) -> some View {
+        VStack {
+            Button { playCurrent(force: true) } label: {
+                Label("Reprendre le défi", systemImage: "play.fill")
+                    .font(.title3.weight(.semibold))
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.extraLarge)
+            .keyboardShortcut(.defaultAction)
+            .help("↩")
+        }
+        .padding(28)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.15))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             topBar
             Divider()
             if let t = track {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        trackHeader(t)
-                        tagSections(t)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 20) {
+                            trackHeader(t)
+                            tagSections(t)
+                        }
+                        .padding(24)
+                        .frame(maxWidth: 900)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(24)
-                    .frame(maxWidth: 900)
-                    .frame(maxWidth: .infinity)
+                    Divider()
+                    bottomBar(t)
                 }
-                Divider()
-                bottomBar(t)
+                .blur(radius: elsewhere == nil ? 0 : 8)
+                .allowsHitTesting(elsewhere == nil)
+                // Gone at once on resume, not animated: the player bar leaving at the same time
+                // would move it on its way out.
+                .overlay { if let other = elsewhere { resumeCover(other) } }
             } else {
                 Spacer()
             }
@@ -248,8 +287,15 @@ private struct ChallengeSessionView: View {
         .focused($focused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down, action: key)
-        .onAppear { focused = true; playCurrent() }
-        .onChange(of: session.index) { _, _ in missing = nil; playCurrent() }
+        // Back to a session while other music plays (listened to half-way): it keeps playing, in the
+        // bar at the bottom, until ▶ here or the next track.
+        // Just started (« Commencer »): its first track plays at once, whatever was playing.
+        .onAppear {
+            focused = true
+            playCurrent(force: !session.started1st)
+            session.started1st = true
+        }
+        .onChange(of: session.index) { _, _ in missing = nil; playCurrent(force: true) }
         .confirmDelete($toDelete)
         // Deleted from here: on to the next track.
         .onChange(of: track == nil) { _, gone in if gone, session.index < session.ids.count { next() } }
@@ -268,11 +314,11 @@ private struct ChallengeSessionView: View {
                     Image(systemName: "chevron.left").frame(width: 22)
                 }
                 .disabled(session.index == 0)
-                .help("Morceau précédent (B)")
+                .help("Morceau précédent (⇧← ou B)")
                 Button { skip() } label: {
                     Image(systemName: "chevron.right").frame(width: 22)
                 }
-                .help("Passer au suivant (S)")
+                .help("Passer au suivant (⇧→ ou S)")
             }
             Button { onFinish(session) } label: {
                 Text("Quitter").padding(.horizontal, 4)
@@ -295,13 +341,16 @@ private struct ChallengeSessionView: View {
                 OnKeyBadge(trackId: t.id)
                 Spacer(minLength: 8)
                 WaveformBar(track: player.current?.id == t.id ? t : nil,
-                            progress: player.current?.id == t.id ? player.progress : 0) { player.seek(to: $0) }
+                            progress: player.current?.id == t.id ? player.progress : 0) { f in
+                    if player.current?.id == t.id { player.seek(to: f) } else { playCurrent(force: true) }
+                }
                     .frame(height: 56)
                 HStack(spacing: 12) {
-                    Button { player.togglePlay() } label: {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 18)
+                    Button { playPause() } label: {
+                        Image(systemName: player.isPlaying && player.current?.id == t.id ? "pause.fill" : "play.fill")
+                            .frame(width: 18)
                     }
-                    Text("espace : lecture · ← → : 10 s · B, S : précédent, suivant").font(.caption).foregroundStyle(.tertiary)
+                    Text("espace : lecture · ← → : 10 s · ⇧← ⇧→ : précédent, suivant").font(.caption).foregroundStyle(.tertiary)
                     Spacer()
                     RatingView(rating: t.rating) { library.setRating($0, for: t.id) }
                         .scaleEffect(1.3, anchor: .trailing)
@@ -370,9 +419,27 @@ private struct ChallengeSessionView: View {
 
     private func key(_ press: KeyPress) -> KeyPress.Result {
         // Arrow keys carry .function and .numericPad: not modifiers the user pressed.
-        guard press.modifiers.subtracting([.numericPad, .function]).isEmpty else { return .ignored }
+        let mods = press.modifiers.subtracting([.numericPad, .function])
+        // ⇧← ⇧→: previous / next track.
+        if mods == .shift {
+            switch press.key {
+            case .leftArrow: back(); return .handled
+            case .rightArrow: skip(); return .handled
+            default: return .ignored
+            }
+        }
+        guard mods.isEmpty else { return .ignored }
+        // Under the « Reprendre » cover: return resumes (space stays with the music playing).
+        if elsewhere != nil {
+            switch press.key {
+            case .return: playCurrent(force: true); return .handled
+            case .space: player.togglePlay(); return .handled
+            case .escape: onFinish(session); return .handled
+            default: return .ignored
+            }
+        }
         switch press.key {
-        case .space: player.togglePlay(); return .handled
+        case .space: playPause(); return .handled
         case .return: validate(); return .handled
         case .escape: onFinish(session); return .handled
         case .leftArrow: player.skip(-10); return .handled
@@ -429,9 +496,16 @@ private struct ChallengeSessionView: View {
         else { session.index += 1 }
     }
 
-    private func playCurrent() {
-        guard let t = track, t.playable else { return }
-        if player.current?.id != t.id { player.play(t, in: [t]) }
+    /// Plays the session's track; without `force`, not over other music playing.
+    private func playCurrent(force: Bool) {
+        guard let t = track, t.playable, player.current?.id != t.id else { return }
+        if !force, player.isPlaying, let other = player.current, !session.ids.contains(other.id) { return }
+        player.play(t, in: [t])
+    }
+
+    /// ▶ / space: this track (taking over from other music), or pause it.
+    private func playPause() {
+        if let t = track, player.current?.id != t.id { playCurrent(force: true) } else { player.togglePlay() }
     }
 }
 

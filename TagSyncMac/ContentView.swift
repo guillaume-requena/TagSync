@@ -79,7 +79,10 @@ struct ContentView: View {
             }
             }
             // No player until something plays: the bar slides in with the first track.
-            if player.current != nil, library.source != .challenge {
+            // In Défi only a session playing its own track hides it (the session shows the track);
+            // otherwise what plays stays in sight and in hand.
+            if let playing = player.current,
+               !(library.source == .challenge && Challenge.shared.session?.ids.contains(playing.id) == true) {
                 PlayerBar()
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
