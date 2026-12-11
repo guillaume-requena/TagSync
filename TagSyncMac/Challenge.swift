@@ -9,6 +9,11 @@ import Observation
 final class Challenge {
     static let shared = Challenge()
 
+    /// The session under way and the last one's summary, while the app runs (switching tabs
+    /// mustn't lose them).
+    var session: ChallengeSession?
+    var summary: ChallengeSession?
+
     /// A track counts as tagged with an energy and at least two of Style, Éléments and Situation.
     /// Less than that (a rating only, an energy only, one category): probably stopped half-way,
     /// so it comes back in the challenge.

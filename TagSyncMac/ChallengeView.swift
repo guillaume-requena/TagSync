@@ -5,13 +5,21 @@ import SwiftUI
 struct ChallengeView: View {
     var library = Library.shared
     var challenge = Challenge.shared
-    @State private var session: ChallengeSession?
-    @State private var summary: ChallengeSession?
+    // Kept by Challenge, not here: leaving the tab mid-session and coming back resumes it.
+    private var session: ChallengeSession? {
+        get { challenge.session }
+        nonmutating set { challenge.session = newValue }
+    }
+    private var summary: ChallengeSession? {
+        get { challenge.summary }
+        nonmutating set { challenge.summary = newValue }
+    }
 
     var body: some View {
         Group {
             if let session {
-                ChallengeSessionView(session: session) { finish($0) }
+                ChallengeSessionView(session: Binding(get: { challenge.session ?? session },
+                                                      set: { challenge.session = $0 })) { finish($0) }
                     .id(session.id)
             } else if let summary {
                 ChallengeSummaryView(session: summary,
@@ -167,6 +175,11 @@ private struct ChallengeHomeView: View {
         }
     }
 
+    /// Whole BPMs while dragging.
+    private func rounded(_ b: Binding<Double>) -> Binding<Double> {
+        Binding(get: { b.wrappedValue }, set: { b.wrappedValue = $0.rounded() })
+    }
+
     private var bpmPicker: some View {
         let on = Binding(get: { challenge.bpmMin != nil || challenge.bpmMax != nil },
                          set: { v in
@@ -181,11 +194,12 @@ private struct ChallengeHomeView: View {
             Toggle("BPM", isOn: on).toggleStyle(.switch).controlSize(.small)
             if on.wrappedValue {
                 Text("de").foregroundStyle(.secondary)
-                Slider(value: lo, in: 80...180, step: 1).frame(width: 140)
-                Text("\(Int(lo.wrappedValue))").monospacedDigit().frame(width: 30)
+                // No `step`: with one, macOS draws a tick per BPM (a grey dashed line).
+                Slider(value: rounded(lo), in: 80...180).frame(width: 140)
+                BPMField(value: lo)
                 Text("à").foregroundStyle(.secondary)
-                Slider(value: hi, in: 80...180, step: 1).frame(width: 140)
-                Text("\(Int(hi.wrappedValue))").monospacedDigit().frame(width: 30)
+                Slider(value: rounded(hi), in: 80...180).frame(width: 140)
+                BPMField(value: hi)
             } else {
                 Text("Tous les BPM").foregroundStyle(.secondary)
             }
@@ -197,7 +211,7 @@ private struct ChallengeHomeView: View {
 // MARK: – Session
 
 private struct ChallengeSessionView: View {
-    @State var session: ChallengeSession
+    @Binding var session: ChallengeSession
     var onFinish: (ChallengeSession) -> Void
     var library = Library.shared
     var player = Player.shared
@@ -249,6 +263,17 @@ private struct ChallengeSessionView: View {
                 .progressViewStyle(.linear)
             Text("\(session.done.count) tagué\(session.done.count > 1 ? "s" : "")")
                 .foregroundStyle(.secondary).monospacedDigit()
+            HStack(spacing: 2) {
+                Button { back() } label: {
+                    Image(systemName: "chevron.left").frame(width: 22)
+                }
+                .disabled(session.index == 0)
+                .help("Morceau précédent (B)")
+                Button { skip() } label: {
+                    Image(systemName: "chevron.right").frame(width: 22)
+                }
+                .help("Passer au suivant (S)")
+            }
             Button { onFinish(session) } label: {
                 Text("Quitter").padding(.horizontal, 4)
             }
@@ -276,7 +301,7 @@ private struct ChallengeSessionView: View {
                     Button { player.togglePlay() } label: {
                         Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").frame(width: 18)
                     }
-                    Text("espace : lecture · ← → : 10 s").font(.caption).foregroundStyle(.tertiary)
+                    Text("espace : lecture · ← → : 10 s · B, S : précédent, suivant").font(.caption).foregroundStyle(.tertiary)
                     Spacer()
                     RatingView(rating: t.rating) { library.setRating($0, for: t.id) }
                         .scaleEffect(1.3, anchor: .trailing)
@@ -332,10 +357,6 @@ private struct ChallengeSessionView: View {
             }
             .controlSize(.large)
             .help("Supprimer ce morceau de ta bibliothèque")
-            Button { skip() } label: {
-                HStack(spacing: 6) { Text("Passer"); KeyHint("S") }.padding(.horizontal, 6)
-            }
-            .controlSize(.large)
             Button { validate() } label: {
                 HStack(spacing: 6) { Text("Valider, suivant"); KeyHint("↩") }.padding(.horizontal, 6)
             }
@@ -348,7 +369,8 @@ private struct ChallengeSessionView: View {
     // MARK: Actions
 
     private func key(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.subtracting(.numericPad).isEmpty else { return .ignored }
+        // Arrow keys carry .function and .numericPad: not modifiers the user pressed.
+        guard press.modifiers.subtracting([.numericPad, .function]).isEmpty else { return .ignored }
         switch press.key {
         case .space: player.togglePlay(); return .handled
         case .return: validate(); return .handled
@@ -359,6 +381,7 @@ private struct ChallengeSessionView: View {
         }
         let c = press.characters.lowercased()
         if c == "s" { skip(); return .handled }
+        if c == "b" { back(); return .handled }
         // 1…9 = energy; on a French keyboard the top row gives & é " ' ( § è ! ç without ⇧.
         let azerty = ["&": 1, "é": 2, "\"": 3, "'": 4, "(": 5, "§": 6, "è": 7, "!": 8, "ç": 9]
         if let n = Int(c) ?? azerty[c], let t = track {
@@ -386,10 +409,19 @@ private struct ChallengeSessionView: View {
         next()
     }
 
+    /// On to the next track; one not tagged yet counts as skipped (not offered again today).
     private func skip() {
-        if let t = track { challenge.recordSkipped(t.id) }
-        session.skipped += 1
+        if let t = track, !session.done.contains(t.id), !Challenge.isTagged(t) {
+            challenge.recordSkipped(t.id)
+            session.skipped += 1
+        }
         next()
+    }
+
+    /// Back to the previous track, to fix or finish it.
+    private func back() {
+        guard session.index > 0 else { return }
+        session.index -= 1
     }
 
     private func next() {
@@ -710,5 +742,31 @@ private extension Calendar {
         var c = self
         c.locale = locale
         return c.shortWeekdaySymbols
+    }
+}
+
+/// A BPM typed by hand, next to its slider (applied on ↩ or when leaving the field).
+private struct BPMField: View {
+    @Binding var value: Double
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("", text: $text)
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(.center)
+            .monospacedDigit()
+            .frame(width: 48)
+            .focused($focused)
+            .onAppear { text = "\(Int(value))" }
+            .onChange(of: value) { _, v in if !focused { text = "\(Int(v))" } }
+            .onChange(of: focused) { _, f in if !f { apply() } }
+            .onSubmit(apply)
+    }
+
+    private func apply() {
+        let typed = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        if let v = Double(typed) { value = min(max(v.rounded(), 60), 200) }
+        text = "\(Int(value))"
     }
 }
