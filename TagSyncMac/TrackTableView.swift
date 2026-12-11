@@ -26,16 +26,18 @@ struct TrackTableView: View {
         let rows = self.rows
         let generation = bulk.generation(for: rows)
         Table(of: Track.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
-            TableColumn("   Titre", value: \.title) { t in
-                Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
-                    // In the left margin (the title and its header are moved in a little for it):
-                    // a column just for this icon left a wide gap.
-                    .overlay(alignment: .leading) { rowIcon(t).frame(width: 14).offset(x: -19) }
-                    .padding(.leading, 10)
+            TableColumn("     Titre", value: \.title) { t in
+                // The icon in the cell, before the title (its header is moved in to match):
+                // inside the row's highlight, and a column just for it left a wide gap.
+                HStack(spacing: 4) {
+                    // Room kept on every row (titles stay aligned), icon or not.
+                    Color.clear.frame(width: 12, height: 1).overlay { rowIcon(t) }
+                    Text(t.title).foregroundStyle(t.playable ? .primary : .secondary)
+                }
             }
             .width(min: 140, ideal: 240)
             .customizationID("title")
-            // The playing icon sits in the margin left of the title: it stays the first column.
+            // The playing icon sits before the title: it stays the first column.
             .disabledCustomizationBehavior([.reorder, .visibility])
             TableColumn("Artiste", value: \.artist).width(min: 100, ideal: 170)
                 .customizationID("artist")
@@ -134,7 +136,8 @@ struct TrackTableView: View {
         if player.current?.id == t.id {
             Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
                 .font(.system(size: 9))
-                .foregroundStyle(Theme.accent)
+                // On the selected row's blue, the accent wouldn't show.
+                .foregroundStyle(selection.contains(t.id) ? AnyShapeStyle(.white) : AnyShapeStyle(Theme.accent))
         } else if !t.playable {
             Image(systemName: "exclamationmark.circle")
                 .font(.system(size: 9))
