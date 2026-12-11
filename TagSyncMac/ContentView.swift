@@ -19,7 +19,7 @@ struct ContentView: View {
             HStack(spacing: 0) {
             if library.source == .challenge {
                 // Défi: the whole width, no filters or side panel, so nothing distracts from tagging.
-                if library.loadedOnce { ChallengeView() }
+                if library.loadedOnce { ChallengeView().toolbarCentreArea() }
                 else { ProgressView("Lecture de la bibliothèque Rekordbox…").frame(maxWidth: .infinity, maxHeight: .infinity) }
             } else {
             // Artistes / Albums / Genres / Labels: their list first, then the tracks of the one picked.
@@ -69,6 +69,7 @@ struct ContentView: View {
                     GraphView(mode: mode, selection: $selection)
                 }
             }
+            .toolbarCentreArea()
             // Own panel rather than .inspector: the toolbar keeps its layout when it opens/closes.
             // The icon column stays; the panel itself opens and closes (click its active icon).
             Divider()
@@ -181,81 +182,137 @@ struct SyncStatusButton: View {
 // MARK: – Centre a toolbar item on the window
 
 extension View {
-    /// Pads the toolbar item on one side so this view sits in the middle of the window
-    /// (macOS only centres it between the title and the buttons on the right).
+    /// Shows this toolbar item over the middle of the area marked `toolbarCentreArea()` (the
+    /// track list: it follows the sidebar and the side panel opening and closing), or of the
+    /// window. macOS centres it between the title and the buttons on the right, so it is shifted
+    /// by the difference. The shift is drawn only (an offset): the toolbar's layout doesn't
+    /// change, so a single measure places it.
     func windowCentered() -> some View { modifier(WindowCentered()) }
+
+    /// The area the centred toolbar item sits over.
+    func toolbarCentreArea() -> some View { background(CentreArea()) }
+}
+
+/// Marks the area to centre on; the toolbar item reads where it is on screen.
+private struct CentreArea: NSViewRepresentable {
+    @MainActor static weak var current: NSView?
+    static let moved = Notification.Name("TagSyncCentreAreaMoved")
+    func makeNSView(context: Context) -> AreaView { let v = AreaView(); Self.current = v; return v }
+    func updateNSView(_ v: AreaView, context: Context) { Self.current = v }
+
+    /// Tells the toolbar item at once when the area resizes (sidebar folding, panel opening),
+    /// so it follows the animation.
+    final class AreaView: NSView {
+        override func setFrameSize(_ s: NSSize) { super.setFrameSize(s); NotificationCenter.default.post(name: CentreArea.moved, object: nil) }
+        override func setFrameOrigin(_ p: NSPoint) { super.setFrameOrigin(p); NotificationCenter.default.post(name: CentreArea.moved, object: nil) }
+    }
 }
 
 private struct WindowCentered: ViewModifier {
-    @State private var pad: CGFloat = 0      // > 0: space on the right, pushing the view left
-    /// When the window is too narrow, the toolbar can't give the room asked for and the item
-    /// would keep jumping: after a few tries we settle on the best spot found for this width.
-    @State private var width: CGFloat = 0
-    @State private var tries = 0
-    @State private var best: (pad: CGFloat, error: CGFloat) = (0, .infinity)
-    @State private var noRoomAt: CGFloat?
+    @State private var shift: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
-            .background(CentreProbe(onLost: {
-                // Pushed into the toolbar's » menu (window too narrow): give the room back.
-                // Don't push it again at this width, or it would keep going in and out.
-                if pad != 0 { pad = 0; noRoomAt = width }
-                tries = 0; best = (0, .infinity)
-            }) { error, windowWidth in
-                if windowWidth != width {
-                    // Wider than where it didn't fit: it may fit again. Narrower: start from the plain slot.
-                    if let n = noRoomAt, windowWidth > n + 20 { noRoomAt = nil }
-                    width = windowWidth; tries = 0; best = (pad, .infinity)
-                }
-                if let n = noRoomAt, windowWidth <= n + 20 { if pad != 0 { pad = 0 }; return }
-                if abs(error) < abs(best.error) { best = (pad, error) }
-                guard abs(error) >= 1 else { return }
-                if tries >= 6 {
-                    if pad != best.pad { pad = best.pad; return }
-                    // Settled, but the toolbar changed around us (e.g. the sync button's text): try again.
-                    guard abs(error - best.error) > 2 else { return }
-                    tries = 0; best = (pad, error)
-                }
-                tries += 1
-                // The item stays centred in its slot, so growing it by 2·e on one side moves us by e.
-                let next = min(max(pad - 2 * error, -800), 800)
-                if abs(next - pad) >= 1 { pad = next }
+            .offset(x: shift)
+            // Measured where macOS put the item, not where it is drawn.
+            .background(SlotProbe { new, animated in
+                if animated { withAnimation(.easeInOut(duration: 0.2)) { shift = new } } else { shift = new }
             })
-            .padding(.trailing, max(pad, 0))
-            .padding(.leading, max(-pad, 0))
     }
 }
 
-private struct CentreProbe: NSViewRepresentable {
-    var onLost: () -> Void
-    let onError: (CGFloat, CGFloat) -> Void
+/// Where the toolbar slot sits in the window, and how far its centre is from the window's.
+private struct SlotProbe: NSViewRepresentable {
+    let onShift: (CGFloat, Bool) -> Void
     func makeNSView(context: Context) -> ProbeView { ProbeView() }
-    func updateNSView(_ v: ProbeView, context: Context) { v.onError = onError; v.onLost = onLost }
+    func updateNSView(_ v: ProbeView, context: Context) { v.onShift = onShift }
 
     final class ProbeView: NSView {
-        var onError: ((CGFloat, CGFloat) -> Void)?
-        var onLost: (() -> Void)?
+        var onShift: ((CGFloat, Bool) -> Void)?
+        private var last: CGFloat = .nan
+        /// A new value waits until it holds: the list and the toolbar don't move at the same
+        /// moment (folding the sidebar moves the list ~0.1 s before the toolbar), and the shift
+        /// measured in between is wrong.
+        private var pending: (shift: CGFloat, since: Date)?
         private var timer: Timer?
+        private var observers: [NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            timer?.invalidate()
-            timer = nil
-            guard window != nil else { onLost?(); return }
-            // Toolbar items are moved around without telling their content: check a few times a second.
-            timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            timer?.invalidate(); timer = nil
+            observers.forEach(NotificationCenter.default.removeObserver); observers = []
+            guard let window else { return }
+            // Right away on resize / full screen; the light timer catches the toolbar moving
+            // items around on its own (e.g. the sync button's text getting longer).
+            for name in [NSWindow.didResizeNotification, NSWindow.didEnterFullScreenNotification,
+                         NSWindow.didExitFullScreenNotification, CentreArea.moved] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.measure() }
+                })
+            }
+            timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.measure() }
             }
+            DispatchQueue.main.async { [weak self] in self?.measure() }
+        }
+
+        override func layout() {
+            super.layout()
+            measure()
         }
 
         private func measure() {
-            guard let window, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else { onLost?(); return }
-            // In full screen the toolbar has its own window, as wide as the screen.
-            let error = window.frame.width / 2 - convert(bounds, to: nil).midX
-            onError?(error.rounded(), window.frame.width)
+            guard let window, bounds.width > 0, !isHiddenOrHasHiddenAncestor else { return }
+            let slot = convert(bounds, to: nil)
+            // The marked area, or the app's window (in full screen the toolbar lives in a window of its own).
+            let target: CGFloat
+            if let area = CentreArea.current, let w = area.window, !area.isHiddenOrHasHiddenAncestor, area.bounds.width > 0 {
+                target = w.convertToScreen(area.convert(area.bounds, to: nil)).midX
+            } else {
+                let app = NSApp.windows.first { $0.styleMask.contains(.fullScreen) && $0.isVisible && $0 !== window } ?? window
+                target = app.frame.midX
+            }
+            let slotOnScreen = window.convertToScreen(slot)
+            var shift = target - slotOnScreen.midX
+            // Never over the title (or its subtitle) on the left.
+            if shift < 0, let titleEnd = titleEnd(in: window) {
+                shift = max(shift, min(0, titleEnd + 12 - slot.minX))
+            }
+            shift = shift.rounded()
+            guard shift != last else { pending = nil; return }
+            if last.isNaN { last = shift; onShift?(shift, false); return }   // first placement
+            if let p = pending, p.shift == shift {
+                guard Date.now.timeIntervalSince(p.since) >= 0.12 else { return }
+                pending = nil
+                last = shift
+                onShift?(shift, true)
+            } else {
+                pending = (shift, .now)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.measure() }
+            }
         }
 
-        deinit { timer?.invalidate() }
+        /// Right edge of the window title shown in the toolbar, in window coordinates.
+        private func titleEnd(in window: NSWindow) -> CGFloat? {
+            let texts = Set([window.title, window.subtitle].filter { !$0.isEmpty })
+            guard !texts.isEmpty, let root = window.contentView?.superview else { return nil }
+            var end: CGFloat?
+            func walk(_ v: NSView) {
+                if let f = v as? NSTextField, !f.isHiddenOrHasHiddenAncestor, texts.contains(f.stringValue) {
+                    let r = f.convert(f.bounds, to: nil)
+                    // Only what's on the toolbar's row, left of us.
+                    if r.maxX <= convert(bounds, to: nil).midX { end = max(end ?? r.maxX, r.maxX) }
+                }
+                v.subviews.forEach(walk)
+            }
+            walk(root)
+            return end
+        }
+
+        deinit {
+            timer?.invalidate()
+            observers.forEach(NotificationCenter.default.removeObserver)
+        }
     }
 }
+
