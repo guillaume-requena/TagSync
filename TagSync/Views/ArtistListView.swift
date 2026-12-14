@@ -163,7 +163,7 @@ struct SectionIndexView: View {
                                 let letter = letters[idx]
                                 if letter != lastSelected {
                                     lastSelected = letter
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Haptics.selection()   // a tick per letter, like the system index
                                     onSelect(letter)
                                 }
                             }

@@ -15,6 +15,8 @@ struct NowPlayingView: View {
     @State private var matches: [TrackMatch] = []
     @State private var dragFraction: Double? = nil
     @State private var artworkSwipeOffset: CGFloat = 0
+    /// A swipe's skip under way: the artwork is flying out and the next one comes in.
+    @State private var skipping = false
     // nil = undecided, true = locked horizontal, false = locked vertical
     @State private var artworkDragAxis: Bool? = nil
 
@@ -32,7 +34,9 @@ struct NowPlayingView: View {
     // Combined drag for the artwork area.
     // Direction is locked on first significant movement so horizontal and vertical
     // are fully mutually exclusive — no interference between skip and dismiss.
-    // Skip requires a "complete" swipe: > 50% of screen width.
+    // A swipe counts by where it would land, not only how far the finger went: a short,
+    // quick flick skips just like a long drag. The motion after release starts at the
+    // finger's speed.
     private var artworkDrag: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { v in
@@ -42,48 +46,72 @@ struct NowPlayingView: View {
                 if artworkDragAxis == true {
                     artworkSwipeOffset = v.translation.width
                 } else {
-                    guard v.translation.height > 0 else { return }
-                    dragOffset = v.translation.height
+                    dragOffset = followDown(v.translation.height)
                 }
             }
             .onEnded { v in
                 defer { artworkDragAxis = nil }
                 if artworkDragAxis == true {
-                    let h = v.translation.width
-                    let threshold = UIScreen.main.bounds.width * 0.5
-                    if abs(h) > threshold {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            artworkSwipeOffset = h > 0 ? 600 : -600
-                        }
-                        if h > 0 { player.skipToPrevious() } else { player.skipToNext() }
-                    } else {
-                        withAnimation(.spring()) { artworkSwipeOffset = 0 }
-                    }
+                    endSkip(v)
                 } else {
-                    if v.translation.height > 120 {
-                        dismiss()
-                    } else {
-                        withAnimation(.spring()) { dragOffset = 0 }
-                    }
+                    endDismiss(v)
                 }
             }
     }
 
     // Drag gesture for dismissing — safe to put on non-scroll views.
-    // Only commits when motion is clearly downward (height > |width|).
     private var dismissDrag: some Gesture {
         DragGesture()
-            .onChanged { v in
-                guard v.translation.height > 0 else { return }
-                dragOffset = v.translation.height
+            .onChanged { v in dragOffset = followDown(v.translation.height) }
+            .onEnded { v in endDismiss(v) }
+    }
+
+    /// Down: 1:1 with the finger. Up: a little give, resisting more the further it goes.
+    private func followDown(_ h: CGFloat) -> CGFloat {
+        h >= 0 ? h : Motion.rubberBand(h, dimension: 300)
+    }
+
+    private func endSkip(_ v: DragGesture.Value) {
+        let width = UIScreen.main.bounds.width
+        let x = v.translation.width
+        let landing = v.predictedEndTranslation.width
+        let speed = Motion.velocity(v).width
+        // Committed: dragged past a third of the screen, or flicked far enough to get past half.
+        if abs(x) > width / 3 || abs(landing) > width / 2 {
+            let target: CGFloat = (landing != 0 ? landing : x) > 0 ? width * 1.5 : -width * 1.5
+            Haptics.commit()
+            withAnimation(Motion.handoff(velocity: speed, from: x, to: target, response: 0.3)) {
+                artworkSwipeOffset = target
             }
-            .onEnded { v in
-                if v.translation.height > 120 {
-                    dismiss()
-                } else {
-                    withAnimation(.spring()) { dragOffset = 0 }
+            if target > 0 { player.skipToPrevious() } else { player.skipToNext() }
+            // The next artwork comes in from the other side, on the same path: a carousel.
+            skipping = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { artworkSwipeOffset = -target / 1.5 }
+                // Next run loop, so the jump to the other side is drawn before the spring.
+                DispatchQueue.main.async {
+                    withAnimation(Motion.standard) { artworkSwipeOffset = 0 }
+                    skipping = false
                 }
             }
+        } else {
+            withAnimation(Motion.handoff(velocity: speed, from: x, to: 0, damping: 0.82)) {
+                artworkSwipeOffset = 0
+            }
+        }
+    }
+
+    private func endDismiss(_ v: DragGesture.Value) {
+        let y = v.translation.height
+        // Pulled far enough, or flicked down.
+        if y > 120 || (v.predictedEndTranslation.height > 260 && y > 20) {
+            dismiss()
+        } else {
+            withAnimation(Motion.handoff(velocity: Motion.velocity(v).height, from: y, to: 0, damping: 0.82)) {
+                dragOffset = 0
+            }
+        }
     }
 
     var body: some View {
@@ -124,7 +152,7 @@ struct NowPlayingView: View {
             if selectedTab == 0 { playerTab } else { upNextTab }
         }
         .background(.regularMaterial)
-        .offset(y: max(0, dragOffset))
+        .offset(y: dragOffset)
         .presentationBackground(.clear)
         .onChange(of: player.nowPlayingTrackID) { _ in
             // Clear any stale drag fraction so the slider resets to 0 on track change.
@@ -132,7 +160,7 @@ struct NowPlayingView: View {
             // the tag sheet mid-scrub) persists and shows the wrong position on the
             // next track even though the audio correctly starts from 0.
             dragFraction = nil
-            withAnimation(.none) { artworkSwipeOffset = 0 }
+            if !skipping { withAnimation(.none) { artworkSwipeOffset = 0 } }
         }
     }
 
@@ -264,11 +292,13 @@ struct NowPlayingView: View {
                         .font(.system(size: 24)).foregroundColor(.primary)
                 }
             }
+            // Each control answers on touch-down.
+            .buttonStyle(.pressable)
             .padding(.bottom, 28)
 
             // ── Up Next pill ──────────────────────────────────────────────
             if !player.upNextQueue.isEmpty {
-                Button { withAnimation { selectedTab = 1 } } label: {
+                Button { withAnimation(Motion.standard) { selectedTab = 1 } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "text.line.first.and.arrowtriangle.forward")
                         Text("\(player.upNextQueue.count) track\(player.upNextQueue.count == 1 ? "" : "s") up next")

@@ -564,17 +564,32 @@ struct StarRatingView: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(1...starCount, id: \.self) { star in
-                Image(systemName: star <= rating ? "star.fill" : "star")
-                    .foregroundColor(star <= rating ? .yellow : Color(.systemGray3))
-                    .font(.title3)
-                    .onTapGesture {
-                        guard interactive else { return }
-                        // Tap same star again → clear rating
-                        rating = (rating == star) ? 0 : star
-                    }
+                Button {
+                    // Tap same star again → clear rating
+                    rating = (rating == star) ? 0 : star
+                    Haptics.selection()
+                } label: {
+                    Image(systemName: star <= rating ? "star.fill" : "star")
+                        .foregroundColor(star <= rating ? .yellow : Color(.systemGray3))
+                        .font(.title3)
+                }
+                .buttonStyle(PressableStyle(scale: 0.8))
+                .disabled(!interactive)
             }
         }
         .animation(.easeInOut(duration: 0.1), value: rating)
+        // VoiceOver: one control, swipe up / down to change.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rating")
+        .accessibilityValue(rating == 0 ? "None" : "\(rating) of \(starCount)")
+        .accessibilityAdjustableAction { dir in
+            guard interactive else { return }
+            switch dir {
+            case .increment: rating = min(starCount, rating + 1)
+            case .decrement: rating = max(0, rating - 1)
+            @unknown default: break
+            }
+        }
     }
 }
 
@@ -665,6 +680,8 @@ struct TagRowView: View {
     let onToggle: () -> Void
 
     @State private var showDelete = false
+    /// Finger down on the row: it highlights at once, like a list row.
+    @State private var pressed = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -684,7 +701,7 @@ struct TagRowView: View {
                     .font(.title3)
                     .transition(.scale.combined(with: .opacity))
                     .onTapGesture {
-                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        Haptics.warning()
                         onDelete()
                         showDelete = false
                     }
@@ -707,15 +724,22 @@ struct TagRowView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 13)
         .contentShape(Rectangle())
-        .background(showDelete ? Color.red.opacity(0.08) : Color.clear)
+        .background(showDelete ? Color.red.opacity(0.08) : pressed ? Color(.systemGray5) : Color.clear)
         .onTapGesture {
             showDelete = false
+            Haptics.selection()
             onToggle()
         }
         .onLongPressGesture(minimumDuration: 0.4) {
             guard isCustom else { return }
-            withAnimation(.spring(response: 0.3)) { showDelete.toggle() }
+            Haptics.commit()
+            withAnimation(Motion.flick) { showDelete.toggle() }
+        } onPressingChanged: { down in
+            pressed = down
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(state == .none ? "Off" : "On")
     }
 
     @ViewBuilder

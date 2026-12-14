@@ -103,6 +103,7 @@ private struct PlaylistSelectorRow: View {
 
     var body: some View {
         Button {
+            Haptics.selection()
             if isIncluded {
                 store.removeTrack(trackID, from: playlist.id)
             } else {

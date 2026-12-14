@@ -24,6 +24,7 @@
 		A014 /* PlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B014 /* PlayerController.swift */; };
 		A015 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B015 /* MainTabView.swift */; };
 		A016 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B016 /* MiniPlayerView.swift */; };
+		A030 /* Motion.swift in Sources */ = {isa = PBXBuildFile; fileRef = B030 /* Motion.swift */; };
 		A017 /* ArtistListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B017 /* ArtistListView.swift */; };
 		A018 /* GenreListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B018 /* GenreListView.swift */; };
 		A019 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B019 /* NowPlayingView.swift */; };
@@ -86,6 +87,7 @@
 		B014 /* PlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerController.swift; sourceTree = "<group>"; };
 		B015 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		B016 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
+		B030 /* Motion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Motion.swift; sourceTree = "<group>"; };
 		B017 /* ArtistListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistListView.swift; sourceTree = "<group>"; };
 		B018 /* GenreListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenreListView.swift; sourceTree = "<group>"; };
 		B019 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
@@ -206,6 +208,7 @@
 				B009 /* TrackTagView.swift */,
 				B010 /* ExportView.swift */,
 				B016 /* MiniPlayerView.swift */,
+				B030 /* Motion.swift */,
 				B017 /* ArtistListView.swift */,
 				B018 /* GenreListView.swift */,
 				B026 /* LabelListView.swift */,
@@ -405,6 +408,7 @@
 				A014 /* PlayerController.swift in Sources */,
 				A015 /* MainTabView.swift in Sources */,
 				A016 /* MiniPlayerView.swift in Sources */,
+				A030 /* Motion.swift in Sources */,
 				A017 /* ArtistListView.swift in Sources */,
 				A018 /* GenreListView.swift in Sources */,
 				A026 /* LabelListView.swift in Sources */,

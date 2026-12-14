@@ -89,6 +89,8 @@ struct SyncView: View {
                 Task {
                     await bridge.sync()
                     preview = bridge.pendingChanges()
+                    // The outcome, felt: done or failed.
+                    if bridge.errorMessage != nil { Haptics.error() } else { Haptics.success() }
                 }
             } label: {
                 HStack {

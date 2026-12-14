@@ -95,6 +95,6 @@ private struct ControlButton: View {
             Image(systemName: icon).font(.system(size: fontSize))
                 .foregroundColor(.primary).frame(width: 28, height: 28)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
