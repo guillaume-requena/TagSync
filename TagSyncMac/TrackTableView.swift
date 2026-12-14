@@ -249,7 +249,9 @@ private final class BulkChange {
     func generation(for rows: [Track]) -> Int {
         let new = Set(rows.map(\.id))
         if new != ids {
-            if new.subtracting(ids).count > 100 { count += 1 }
+            // Many rows coming or going (typing in the search): a fresh table rather than
+            // thousands of rows inserted into or removed from the live one, row by row.
+            if new.subtracting(ids).count > 100 || ids.subtracting(new).count > 100 { count += 1 }
             ids = new
         }
         return count

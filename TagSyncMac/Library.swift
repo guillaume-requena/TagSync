@@ -63,7 +63,18 @@ struct BrowseGroup: Identifiable {
 final class Library {
     static let shared = Library()
 
-    private(set) var tracks: [Track] = []
+    private(set) var tracks: [Track] = [] {
+        didSet { searchHays = [:] }
+    }
+    /// Each track's text for the search, folded once (not again on every key typed).
+    @ObservationIgnored private var searchHays: [String: String] = [:]
+
+    private func searchHay(_ t: Track) -> String {
+        if let h = searchHays[t.id] { return h }
+        let h = Self.searchKey("\(t.title) \(t.artist) \(t.album) \(t.genre) \(t.label) \(t.tagsText)")
+        searchHays[t.id] = h
+        return h
+    }
     private(set) var byId: [String: Track] = [:]
     private(set) var playlists: [Playlist] = []
     private(set) var myTags: [TagCategory: [String]] = [:]
@@ -240,7 +251,7 @@ final class Library {
             if let compatible, !compatible.contains(t.key.uppercased()) { return false }
             if !requiredTags.isEmpty, !requiredTags.isSubset(of: Set(t.allTags)) { return false }
             if !words.isEmpty {
-                let hay = Self.searchKey("\(t.title) \(t.artist) \(t.album) \(t.genre) \(t.label) \(t.tagsText)")
+                let hay = searchHay(t)
                 if !words.allSatisfy(hay.contains) { return false }
             }
             return true
