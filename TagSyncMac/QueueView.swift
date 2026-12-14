@@ -5,6 +5,43 @@ import SwiftUI
 struct QueueView: View {
     @Binding var selection: Set<Track.ID>
     var player = Player.shared
+    @State private var picked: Set<Place> = []
+
+    /// A row: the track playing, the i-th track you added, or a track further down the list.
+    enum Place: Hashable { case now, added(Int), later(String) }
+
+    private func trackId(_ p: Place) -> Track.ID? {
+        switch p {
+        case .now: player.current?.id
+        case .added(let i): player.upNext.indices.contains(i) ? player.upNext[i].id : nil
+        case .later(let id): id
+        }
+    }
+
+    private func play(_ p: Place) {
+        switch p {
+        case .now: break
+        case .added(let i): player.jump(toUpNext: i)
+        case .later(let id): player.jump(toList: id)
+        }
+    }
+
+    @ViewBuilder
+    private func menu(for p: Place) -> some View {
+        switch p {
+        case .now:
+            EmptyView()
+        case .added(let i):
+            Button("Lire maintenant") { play(p) }
+            Button("Retirer de la file") { player.removeFromUpNext(at: [i]) }
+        case .later(let id):
+            Button("Lire maintenant") { play(p) }
+            if let t = player.listAfter.first(where: { $0.id == id }) {
+                Button("Lire ensuite") { player.playNext(t) }
+            }
+            Button("Ne pas lire") { player.removeFromList(id) }
+        }
+    }
 
     var body: some View {
         let added = player.upNext
@@ -13,23 +50,19 @@ struct QueueView: View {
             PanelPlaceholder(icon: PanelTab.queue.icon, title: "Rien en lecture",
                              text: "Lance un morceau, ou clic droit › « Lire ensuite » / « Ajouter à la file ».")
         } else {
-            List {
+            // The list's own selection and double-click (not tap gestures): it highlights like
+            // any list, the keyboard moves in it, and VoiceOver reads it. Row tags say which
+            // place a track holds, since the same track can be both added and further down.
+            List(selection: $picked) {
                 if let now = player.current {
                     Section("En lecture") {
-                        QueueRow(track: now, isPlaying: true)
-                            .onTapGesture { selection = [now.id] }
+                        QueueRow(track: now, isPlaying: true).tag(Place.now)
                     }
                 }
                 if !added.isEmpty {
                     Section {
                         ForEach(Array(added.enumerated()), id: \.element.id) { i, t in
-                            QueueRow(track: t, isPlaying: false)
-                                .onTapGesture(count: 2) { player.jump(toUpNext: i) }
-                                .onTapGesture { selection = [t.id] }
-                                .contextMenu {
-                                    Button("Lire maintenant") { player.jump(toUpNext: i) }
-                                    Button("Retirer de la file") { player.removeFromUpNext(at: [i]) }
-                                }
+                            QueueRow(track: t, isPlaying: false).tag(Place.added(i))
                         }
                         .onMove { player.moveUpNext(from: $0, to: $1) }
                         .onDelete { player.removeFromUpNext(at: $0) }
@@ -46,17 +79,18 @@ struct QueueView: View {
                 if !rest.isEmpty {
                     Section("Puis, dans la liste") {
                         ForEach(rest) { t in
-                            QueueRow(track: t, isPlaying: false)
-                                .onTapGesture(count: 2) { player.jump(toList: t.id) }
-                                .onTapGesture { selection = [t.id] }
-                                .contextMenu {
-                                    Button("Lire maintenant") { player.jump(toList: t.id) }
-                                    Button("Lire ensuite") { player.playNext(t) }
-                                    Button("Ne pas lire") { player.removeFromList(t.id) }
-                                }
+                            QueueRow(track: t, isPlaying: false).tag(Place.later(t.id))
                         }
                     }
                 }
+            }
+            .contextMenu(forSelectionType: Place.self) { places in
+                if places.count == 1, let place = places.first { menu(for: place) }
+            } primaryAction: { places in
+                if let place = places.first { play(place) }
+            }
+            .onChange(of: picked) { _, places in
+                selection = Set(places.compactMap(trackId))
             }
             .listStyle(.inset)
             .help("Double-clic pour écouter · glisser pour réordonner tes ajouts · clic droit pour retirer")

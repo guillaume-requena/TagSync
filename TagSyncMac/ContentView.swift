@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var library = Library.shared
     @State private var selection: Set<Track.ID> = []
     @AppStorage("showInspector") private var showInspector = true
@@ -84,7 +85,8 @@ struct ContentView: View {
             if let playing = player.current,
                !(library.source == .challenge && Challenge.shared.session?.ids.contains(playing.id) == true) {
                 PlayerBar()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    // Reduce Motion: a fade, no slide.
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
             }
             .animation(.easeInOut(duration: 0.25), value: player.current == nil)

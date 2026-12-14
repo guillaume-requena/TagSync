@@ -385,6 +385,7 @@ private struct ChallengeSessionView: View {
                     BigChip(text: name, number: numbered && i < 9 ? i + 1 : nil,
                             selected: t.tags(cat).contains(name), size: size) {
                         library.toggleTag(name, cat, for: t.id)
+                        Haptics.selection()
                         missing = nil
                     }
                 }
@@ -455,6 +456,7 @@ private struct ChallengeSessionView: View {
             let names = library.myTags[.energy] ?? []
             if n >= 1, n <= names.count {
                 library.toggleTag(names[n - 1], .energy, for: t.id)
+                Haptics.selection()
                 missing = nil
                 return .handled
             }
@@ -733,9 +735,10 @@ struct BigChip: View {
             .foregroundStyle(selected ? .white : .primary)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.96))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

@@ -231,11 +231,25 @@ struct RatingView: View {
     var body: some View {
         HStack(spacing: 1) {
             ForEach(1...5, id: \.self) { n in
-                Image(systemName: n <= rating ? "star.fill" : "star")
-                    .font(.system(size: 9))
-                    .foregroundStyle(n <= rating ? Color.orange : Color.secondary.opacity(0.4))
-                    .contentShape(Rectangle())
-                    .onTapGesture { onSet(n == rating ? 0 : n) }
+                // Buttons, not taps: they press, and VoiceOver sees them.
+                Button { onSet(n == rating ? 0 : n) } label: {
+                    Image(systemName: n <= rating ? "star.fill" : "star")
+                        .font(.system(size: 9))
+                        .foregroundStyle(n <= rating ? Color.orange : Color.secondary.opacity(0.4))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+            }
+        }
+        // VoiceOver: one « Note » control, adjusted up and down.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Note")
+        .accessibilityValue(rating == 0 ? "aucune" : "\(rating) sur 5")
+        .accessibilityAdjustableAction { dir in
+            switch dir {
+            case .increment: onSet(min(5, rating + 1))
+            case .decrement: onSet(max(0, rating - 1))
+            @unknown default: break
             }
         }
     }
