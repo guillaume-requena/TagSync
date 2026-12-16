@@ -164,6 +164,23 @@ class MusicLibrary: ObservableObject {
 
     // MARK: – Auth & load
 
+    /// Callers of `loaded()` waiting for the current load to finish.
+    private var loadWaiters: [CheckedContinuation<Void, Never>] = []
+
+    /// The library, loading it first if needed. A widget or Shortcut can start the app in the
+    /// background, before any screen has asked for the tracks.
+    @MainActor
+    func loaded() async -> Bool {
+        if !tracks.isEmpty { return true }
+        authStatus = MPMediaLibrary.authorizationStatus()
+        guard authStatus == .authorized else { return false }
+        await withCheckedContinuation { continuation in
+            loadWaiters.append(continuation)
+            if !isLoading { loadTracks() }
+        }
+        return !tracks.isEmpty
+    }
+
     func checkAndLoad() {
         authStatus = MPMediaLibrary.authorizationStatus()
         if authStatus == .authorized { loadTracks() }
@@ -284,6 +301,9 @@ class MusicLibrary: ObservableObject {
                 // Read Publisher/Label from file metadata in the background
                 self?.loadFileLabels(mediaMap: mediaMap, tracks: tracks)
                 if tagsLost { Task { await BridgeClient.shared.recoverTags() } }
+                let waiters = self?.loadWaiters ?? []
+                self?.loadWaiters = []
+                waiters.forEach { $0.resume() }
             }
         }
     }

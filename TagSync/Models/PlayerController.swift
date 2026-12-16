@@ -95,6 +95,7 @@ class PlayerController: ObservableObject {
         isActive  = true
         PlaybackProgress.shared.reset()
         saveState()
+        NowPlayingShare.publish()
     }
 
     func togglePlayPause() {
@@ -127,6 +128,7 @@ class PlayerController: ObservableObject {
         DispatchQueue.main.async {
             self.isPlaying = self.player.playbackState == .playing
             if !self.isPlaying { self.saveState() }   // paused: keep the exact position
+            NowPlayingShare.publish()
         }
     }
 
@@ -138,6 +140,7 @@ class PlayerController: ObservableObject {
             self.nowPlayingTrackID = String(item.persistentID)
             PlaybackProgress.shared.reset()
             self.saveState()
+            NowPlayingShare.publish()
         }
     }
 
@@ -194,6 +197,7 @@ class PlayerController: ObservableObject {
         isPlaying = false
         isActive  = true
         restoring = true
+        NowPlayingShare.publish()
 
         player.prepareToPlay { [weak self] _ in
             DispatchQueue.main.async {

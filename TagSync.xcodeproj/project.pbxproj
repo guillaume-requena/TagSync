@@ -68,6 +68,14 @@
 		M021 /* BrowseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = N021 /* BrowseView.swift */; };
 		A099 /* KnownLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = N017 /* KnownLabels.swift */; };
 		M013 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = N013 /* Assets.xcassets */; };
+		A031 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B031 /* WidgetShared.swift */; };
+		A032 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B032 /* PlaybackIntents.swift */; };
+		A033 /* RandomPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B033 /* RandomPlay.swift */; };
+		A034 /* TagSyncWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = PROD_WGT /* TagSyncWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		W001 /* RandomWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = X001 /* RandomWidget.swift */; };
+		W002 /* TagSyncWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = X002 /* TagSyncWidgets.swift */; };
+		W003 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B031 /* WidgetShared.swift */; };
+		W004 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B032 /* PlaybackIntents.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -133,6 +141,15 @@
 		N020 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		N021 /* BrowseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseView.swift; sourceTree = "<group>"; };
 		N013 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B031 /* WidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetShared.swift; sourceTree = "<group>"; };
+		B032 /* PlaybackIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackIntents.swift; sourceTree = "<group>"; };
+		B033 /* RandomPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RandomPlay.swift; sourceTree = "<group>"; };
+		B034 /* TagSync.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TagSync.entitlements; sourceTree = "<group>"; };
+		X001 /* RandomWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RandomWidget.swift; sourceTree = "<group>"; };
+		X002 /* TagSyncWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagSyncWidgets.swift; sourceTree = "<group>"; };
+		X003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		X004 /* TagSyncWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TagSyncWidgets.entitlements; sourceTree = "<group>"; };
+		PROD_WGT /* TagSyncWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TagSyncWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -151,7 +168,46 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FW03 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		EMBEXT /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A034 /* TagSyncWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXContainerItemProxy section */
+		PROXY_WGT /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = PROJ /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = TGT3;
+			remoteInfo = TagSyncWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		DEP_WGT /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = TGT3 /* TagSyncWidgets */;
+			targetProxy = PROXY_WGT /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXGroup section */
 		GRP_APP /* TagSync */ = {
@@ -160,10 +216,12 @@
 				B001 /* TagSyncApp.swift */,
 				B002 /* ContentView.swift */,
 				B013 /* Info.plist */,
+				B034 /* TagSync.entitlements */,
 				B011 /* Assets.xcassets */,
 				B098 /* LabelLogos.xcassets */,
 				GRP_MODELS /* Models */,
 				GRP_VIEWS /* Views */,
+				GRP_SHARED /* Shared */,
 			);
 			path = TagSync;
 			sourceTree = "<group>";
@@ -188,8 +246,29 @@
 				B020 /* PlaybackProgress.swift */,
 				B021 /* CamelotKey.swift */,
 				B022 /* PlaylistStore.swift */,
+				B033 /* RandomPlay.swift */,
 			);
 			path = Models;
+			sourceTree = "<group>";
+		};
+		GRP_SHARED /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				B031 /* WidgetShared.swift */,
+				B032 /* PlaybackIntents.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		GRP_WGT /* TagSyncWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				X002 /* TagSyncWidgets.swift */,
+				X001 /* RandomWidget.swift */,
+				X003 /* Info.plist */,
+				X004 /* TagSyncWidgets.entitlements */,
+			);
+			path = TagSyncWidgets;
 			sourceTree = "<group>";
 		};
 		GRP_OUT /* Products */ = {
@@ -197,6 +276,7 @@
 			children = (
 				PROD /* TagSync.app */,
 				PROD_MAC /* TagSyncMac.app */,
+				PROD_WGT /* TagSyncWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -265,6 +345,7 @@
 			children = (
 				GRP_APP /* TagSync */,
 				GRP_MAC /* TagSyncMac */,
+				GRP_WGT /* TagSyncWidgets */,
 				GRP_FW /* Frameworks */,
 				GRP_OUT /* Products */,
 			);
@@ -280,10 +361,12 @@
 				SRC1 /* Sources */,
 				FW01 /* Frameworks */,
 				RES1 /* Resources */,
+				EMBEXT /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				DEP_WGT /* PBXTargetDependency */,
 			);
 			name = TagSync;
 			productName = TagSync;
@@ -307,6 +390,23 @@
 			productName = TagSyncMac;
 			productReference = PROD_MAC /* TagSyncMac.app */;
 			productType = "com.apple.product-type.application";
+		};
+		TGT3 /* TagSyncWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CFGLIST_WGT /* Build configuration list for PBXNativeTarget "TagSyncWidgets" */;
+			buildPhases = (
+				SRC3 /* Sources */,
+				FW03 /* Frameworks */,
+				RES3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TagSyncWidgets;
+			productName = TagSyncWidgets;
+			productReference = PROD_WGT /* TagSyncWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -350,6 +450,9 @@
 					TGT2 = {
 						CreatedOnToolsVersion = 26.4;
 					};
+					TGT3 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 				};
 			};
 			buildConfigurationList = CFGLIST_PROJ /* Build configuration list for PBXProject "TagSync" */;
@@ -367,6 +470,7 @@
 			targets = (
 				TGT1 /* TagSync */,
 				TGT2 /* TagSyncMac */,
+				TGT3 /* TagSyncWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -387,6 +491,13 @@
 			files = (
 				M013 /* Assets.xcassets in Resources */,
 				M022 /* LabelLogos.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		RES3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -424,6 +535,9 @@
 				A025 /* ChangesView.swift in Sources */,
 				A027 /* BridgeClient.swift in Sources */,
 				A028 /* SyncView.swift in Sources */,
+				A031 /* WidgetShared.swift in Sources */,
+				A032 /* PlaybackIntents.swift in Sources */,
+				A033 /* RandomPlay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -460,6 +574,17 @@
 				M019 /* AddToSet.swift in Sources */,
 				M020 /* Theme.swift in Sources */,
 				M021 /* BrowseView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		SRC3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				W002 /* TagSyncWidgets.swift in Sources */,
+				W001 /* RandomWidget.swift in Sources */,
+				W003 /* WidgetShared.swift in Sources */,
+				W004 /* PlaybackIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -533,6 +658,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = TagSync/TagSync.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = W89628T8JX;
@@ -614,6 +740,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = TagSync/TagSync.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = W89628T8JX;
@@ -700,6 +827,62 @@
 			};
 			name = Release;
 		};
+		CFG_DEBUG_WGT /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = TagSyncWidgets/TagSyncWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TagSyncWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.guillaume.tagsync.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG WIDGET_EXTENSION";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		CFG_RELEASE_WGT /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = TagSyncWidgets/TagSyncWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = W89628T8JX;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TagSyncWidgets/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = TagSync;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.guillaume.tagsync.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -726,6 +909,15 @@
 			buildConfigurations = (
 				CFG_DEBUG_MAC /* Debug */,
 				CFG_RELEASE_MAC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CFGLIST_WGT /* Build configuration list for PBXNativeTarget "TagSyncWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CFG_DEBUG_WGT /* Debug */,
+				CFG_RELEASE_WGT /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

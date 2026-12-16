@@ -244,8 +244,13 @@ struct TrackListContent: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            List(cachedSorted) { track in
-                trackRow(track)
+            List {
+                if !cachedSorted.isEmpty {
+                    ShuffleRow { RandomPlay.shuffle(cachedSorted) }
+                }
+                ForEach(cachedSorted) { track in
+                    trackRow(track)
+                }
             }
             .listStyle(.plain)
             .if(showSearch) { $0.searchable(text: $searchText, prompt: "Title or artist") }
@@ -633,6 +638,31 @@ struct GenreFilterSheet: View {
         .frame(width: 260)
         .frame(maxHeight: 380)
         .presentationCompactAdaptation(.popover)
+    }
+}
+
+// MARK: – Shuffle
+
+/// First row of a track list: plays the list as shown (filters included) in a random order.
+/// It scrolls away with the list rather than taking room in a toolbar that's already full.
+private struct ShuffleRow: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Lecture aléatoire", systemImage: "shuffle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(Color.accentColor.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.pressable)
+        .accessibilityHint("Joue cette liste dans un ordre au hasard")
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
     }
 }
 
