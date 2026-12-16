@@ -14,6 +14,11 @@ struct SyncView: View {
             Form {
                 connectionSection
                 syncSection
+                Section {
+                    NavigationLink { ChangesView() } label: {
+                        Label("iPhone Changes", systemImage: "list.bullet.clipboard")
+                    }
+                }
                 if bridge.isFirstSync { firstSyncSection }
                 settingsSection
             }

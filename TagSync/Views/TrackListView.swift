@@ -92,7 +92,12 @@ struct PlaylistFilterButton: View {
     @Binding var mode: PlaylistFilterMode
     let onChanged: () -> Void
 
-    private var icon: String { mode == .outside ? "tray" : "music.note.list" }
+    /// The same symbol in every mode, like the tag filter: filled, or empty (in orange)
+    /// for tracks in no playlist. Only iOS 26 has a filled and an empty playlist symbol.
+    private var icon: String {
+        guard #available(iOS 26.0, *) else { return "music.note.list" }
+        return mode == .outside ? "music.note.square.stack" : "music.note.square.stack.fill"
+    }
     private var color: Color {
         switch mode {
         case .all:        return .white
@@ -147,7 +152,6 @@ struct TrackListContent: View {
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
     @State private var filterTags:   Set<String> = []
-    @State private var showChangesSheet      = false
     @State private var showSyncSheet         = false
     @State private var sortOrder: TrackSortOrder = .bpm
     @State private var cachedSorted: [Track]     = []
@@ -285,36 +289,29 @@ struct TrackListContent: View {
                     TagFilterButton(tagFilter: $tagFilter, onChanged: { recompute() })
                     PlaylistFilterButton(mode: $playlistFilter, onChanged: { recompute() })
                 }
+                .padding(.horizontal, Self.slotInset)
             }
+            // One item holding all the buttons, so iOS never folds some into a "…" menu.
+            // Each button gets the same slot and the row the same inset at both ends, so
+            // the gaps look even and nothing hugs the edge of the glass.
             ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 14) {
-                    if player.isActive, let key = nowPlayingCamelotKey {
-                        Button {
-                            filterKeyCompat.toggle()
-                            recompute(thenScroll: true)
-                        } label: {
-                            Text(key.display)
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(filterKeyCompat ? Color.green : Color(.systemGray5))
-                                .foregroundColor(filterKeyCompat ? .black : .primary)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                // Kill ALL inherited animations on this label so the toolbar
-                                // rebuild during Menu dismiss never re-animates the color
-                                // from its default (gray) back to the current (green).
-                                .animation(nil, value: filterKeyCompat)
-                        }
-                    }
+                HStack(spacing: Self.slotGap) {
+                    keyCompatChip
+                        .frame(height: Self.slot)
+                        // The icons sit a little inside their slots; the key's box doesn't.
+                        .padding(.leading, 3)
                     TagMultiFilterButton(
                         selected: $filterTags,
                         onChanged: { recompute() }
                     )
+                    .frame(width: Self.slot, height: Self.slot)
                     if showSortPicker && !availableGenres.isEmpty {
                         GenreFilterButton(
                             genres: availableGenres,
                             selected: $filterGenres,
                             onChanged: { recompute() }
                         )
+                        .frame(width: Self.slot, height: Self.slot)
                     }
                     if showSortPicker {
                         Menu {
@@ -325,18 +322,18 @@ struct TrackListContent: View {
                             }
                         } label: {
                             Image(systemName: "arrow.up.arrow.down")
+                                .frame(width: Self.slot, height: Self.slot)
                         }
                     }
                     Button { showSyncSheet = true } label: {
                         Image(systemName: "arrow.triangle.2.circlepath")
+                            .frame(width: Self.slot, height: Self.slot)
                     }
-                    Button { showChangesSheet = true } label: {
-                        Image(systemName: "list.bullet.clipboard")
-                    }
+                    .accessibilityLabel("Synchroniser avec Rekordbox")
                 }
+                .padding(.horizontal, Self.slotInset)
             }
         }
-        .sheet(isPresented: $showChangesSheet) { ChangesView() }
         .sheet(isPresented: $showSyncSheet) { SyncView() }
         .sheet(item: $tagSheetTrack)      { track in NavigationView { TrackTagView(track: track) } }
         .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }
@@ -359,6 +356,42 @@ struct TrackListContent: View {
         .onChange(of: player.isActive) { active in
             if !active && filterKeyCompat { filterKeyCompat = false; recompute() }
         }
+    }
+
+    /// Trailing toolbar: the size of each button's slot, the gap between them, and the
+    /// extra inset at both ends of the row.
+    private static let slot: CGFloat = 30
+    private static let slotGap: CGFloat = 6
+    private static let slotInset: CGFloat = 6
+
+    /// Filters the list to the tracks whose key mixes with the playing one. Always there,
+    /// greyed out without a key, so the toolbar doesn't change from one track to the next.
+    private var keyCompatChip: some View {
+        let key = player.isActive ? nowPlayingCamelotKey : nil
+        return Button {
+            filterKeyCompat.toggle()
+            recompute(thenScroll: true)
+        } label: {
+            // A small filled button, sized like the icons next to it (about 22 pt high);
+            // the accent colour when the filter is on, as the tag and genre filters do.
+            Text(key?.display ?? "–")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .frame(minWidth: 26, minHeight: 22)
+                .padding(.horizontal, 5)
+                .background(filterKeyCompat ? Color.accentColor : Color(.systemGray4),
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .foregroundColor(filterKeyCompat ? .white : (key == nil ? .secondary : .primary))
+                // Kill ALL inherited animations on this label so the toolbar
+                // rebuild during Menu dismiss never re-animates the color.
+                .animation(nil, value: filterKeyCompat)
+        }
+        // Not the toolbar's text-button style: it pads text buttons on both sides, which
+        // set the key apart from the icons.
+        .buttonStyle(.pressable)
+        .disabled(key == nil)
+        .accessibilityLabel(key.map { "Morceaux compatibles avec \($0.display)" } ?? "Filtre de tonalité")
+        .accessibilityAddTraits(filterKeyCompat ? .isSelected : [])
     }
 
     // MARK: – Filter + sort (background thread)

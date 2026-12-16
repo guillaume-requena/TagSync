@@ -23,28 +23,21 @@ struct ChangesView: View {
     @ObservedObject private var tagStore      = TagStore.shared
     @ObservedObject private var library       = MusicLibrary.shared
     @ObservedObject private var playlistStore = PlaylistStore.shared
-    @Environment(\.dismiss) private var dismiss
 
     @State private var summary: ChangesSummary? = nil
 
+    /// Pushed from the sync sheet: what you changed on the phone is what a sync sends.
     var body: some View {
-        NavigationView {
-            Group {
-                if let s = summary {
-                    content(s)
-                } else {
-                    ProgressView("Computing…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .navigationTitle("iPhone Changes")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
+        Group {
+            if let s = summary {
+                content(s)
+            } else {
+                ProgressView("Computing…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .navigationTitle("iPhone Changes")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { compute() }
     }
 
