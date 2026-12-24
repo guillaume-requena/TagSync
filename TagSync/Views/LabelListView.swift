@@ -51,7 +51,7 @@ struct LabelListView: View {
                     .listStyle(.plain)
                     .searchable(text: $searchText, prompt: "Search labels")
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if player.isActive { MiniPlayerView() }
+                        if player.isActive || ChallengeStore.shared.runsInBackground { MiniPlayerView() }
                     }
                 }
             }

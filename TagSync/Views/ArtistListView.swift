@@ -86,7 +86,7 @@ struct ArtistListView: View {
                             .listStyle(.plain)
                             .searchable(text: $searchText, prompt: "Search artists")
                             .safeAreaInset(edge: .bottom, spacing: 0) {
-                                if player.isActive { MiniPlayerView() }
+                                if player.isActive || ChallengeStore.shared.runsInBackground { MiniPlayerView() }
                             }
 
                             // Side index sits beside the List as a ZStack sibling,

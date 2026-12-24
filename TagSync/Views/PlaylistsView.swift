@@ -31,7 +31,7 @@ struct PlaylistsView: View {
                     }
                     .listStyle(.plain)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if player.isActive { MiniPlayerView() }
+                        if player.isActive || ChallengeStore.shared.runsInBackground { MiniPlayerView() }
                     }
                 }
             }
@@ -576,7 +576,7 @@ struct PlaylistDetailContent: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if player.isActive { MiniPlayerView() }
+            if player.isActive || ChallengeStore.shared.runsInBackground { MiniPlayerView() }
         }
         .sheet(item: $tagSheetTrack) { track in NavigationView { TrackTagView(track: track) } }
         .onAppear { recompute() }

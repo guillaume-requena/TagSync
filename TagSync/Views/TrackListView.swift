@@ -135,11 +135,16 @@ struct TrackListContent: View {
     var showSortPicker: Bool = true
 
     // Explicit init: the synthesised one becomes private because @State properties are private.
-    init(tracks: [Track], title: String, showSearch: Bool = true, showSortPicker: Bool = true) {
+    /// The Défi flame, on the All Tracks list only.
+    var showChallenge:  Bool = false
+
+    init(tracks: [Track], title: String, showSearch: Bool = true, showSortPicker: Bool = true,
+         showChallenge: Bool = false) {
         self.tracks         = tracks
         self.title          = title
         self.showSearch     = showSearch
         self.showSortPicker = showSortPicker
+        self.showChallenge  = showChallenge
     }
 
     @ObservedObject private var tagStore = TagStore.shared
@@ -152,6 +157,7 @@ struct TrackListContent: View {
     @State private var filterKeyCompat       = false
     @State private var filterGenres: Set<String> = []
     @State private var filterTags:   Set<String> = []
+    @State private var filterMinRating       = 0
     @State private var showSyncSheet         = false
     @State private var sortOrder: TrackSortOrder = .bpm
     @State private var cachedSorted: [Track]     = []
@@ -282,12 +288,14 @@ struct TrackListContent: View {
             .animation(.easeInOut(duration: 0.2), value: bpmLabelVisible)
         }
         .navigationTitle(title)
+        // No title on the root list: the tab says where you are, and the bar is full.
+        .navigationBarTitleDisplayMode(title.isEmpty ? .inline : .automatic)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 HStack(spacing: 12) {
                     LibraryWarningButton()
-                    TagFilterButton(tagFilter: $tagFilter, onChanged: { recompute() })
-                    PlaylistFilterButton(mode: $playlistFilter, onChanged: { recompute() })
+                    // The Défi alone up here; the filters are all in the Filter sheet.
+                    if showChallenge { ChallengeToolbarButton() }
                 }
                 .padding(.horizontal, Self.slotInset)
             }
@@ -300,19 +308,17 @@ struct TrackListContent: View {
                         .frame(height: Self.slot)
                         // The icons sit a little inside their slots; the key's box doesn't.
                         .padding(.leading, 3)
-                    TagMultiFilterButton(
-                        selected: $filterTags,
+                    // Tagged, playlists, rating, tags and genre together in one sheet.
+                    TrackFilterButton(
+                        genres: showSortPicker ? availableGenres : [],
+                        selectedGenres: $filterGenres,
+                        tagMode: $tagFilter,
+                        playlistMode: $playlistFilter,
+                        selectedTags: $filterTags,
+                        minRating: $filterMinRating,
                         onChanged: { recompute() }
                     )
                     .frame(width: Self.slot, height: Self.slot)
-                    if showSortPicker && !availableGenres.isEmpty {
-                        GenreFilterButton(
-                            genres: availableGenres,
-                            selected: $filterGenres,
-                            onChanged: { recompute() }
-                        )
-                        .frame(width: Self.slot, height: Self.slot)
-                    }
                     if showSortPicker {
                         Menu {
                             Picker("Sort by", selection: $sortOrder) {
@@ -339,7 +345,7 @@ struct TrackListContent: View {
         .sheet(item: $playlistSheetTrack) { track in PlaylistSelectorSheet(trackID: track.id) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                if player.isActive { MiniPlayerView() }
+                if player.isActive || ChallengeStore.shared.runsInBackground { MiniPlayerView() }
                 Text(countBarLabel)
                     .font(.caption).foregroundColor(.secondary)
                     .padding(.vertical, 6).frame(maxWidth: .infinity)
@@ -406,6 +412,7 @@ struct TrackListContent: View {
         let currentPlayingKey = nowPlayingCamelotKey
         let currentGenres     = filterGenres
         let currentFilterTags = filterTags
+        let currentMinRating  = filterMinRating
         let currentSearch     = searchText
         let currentSort       = sortOrder
         let currentPlayingID  = player.nowPlayingTrackID
@@ -460,6 +467,10 @@ struct TrackListContent: View {
                     let active = tt.energy.union(tt.style).union(tt.components).union(tt.situation)
                     return currentFilterTags.isSubset(of: active)
                 }
+            }
+
+            if currentMinRating > 0 {
+                result = result.filter { (trackRatings[$0.id] ?? 0) >= currentMinRating }
             }
 
             if !currentSearch.isEmpty {
@@ -712,7 +723,7 @@ struct TrackListView: View {
                 case .denied, .restricted: deniedView
                 case .authorized:
                     if library.isLoading { ProgressView("Loading library…") }
-                    else                 { TrackListContent(tracks: library.tracks, title: "All Tracks") }
+                    else                 { TrackListContent(tracks: library.tracks, title: "", showChallenge: true) }
                 @unknown default:          EmptyView()
                 }
             }

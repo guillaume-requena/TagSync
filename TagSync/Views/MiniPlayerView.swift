@@ -15,7 +15,18 @@ struct MiniPlayerView: View {
         return bpm > 0 ? bpm : nil
     }
 
+    @ObservedObject private var challenge = ChallengeStore.shared
+
     var body: some View {
+        // The Défi goes on with its screen closed: its track here, with a flame, instead.
+        if challenge.runsInBackground {
+            ChallengeMiniPlayer()
+        } else {
+            appPlayer
+        }
+    }
+
+    private var appPlayer: some View {
         Button { player.showNowPlaying = true } label: {
             HStack(spacing: 12) {
                 artworkView

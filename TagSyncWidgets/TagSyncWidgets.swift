@@ -6,6 +6,7 @@ import WidgetKit
 struct TagSyncWidgets: WidgetBundle {
     var body: some Widget {
         RandomWidget()
+        ChallengeWidget()
         if #available(iOS 18.0, *) {
             RandomControl()
         }
