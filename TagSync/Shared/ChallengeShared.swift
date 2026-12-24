@@ -10,7 +10,7 @@ import WidgetKit
 /// Mac through Rekordbox, each counts the tracks tagged on it.
 struct ChallengeData: Codable, Equatable {
     struct Day: Codable, Equatable {
-        /// Tracks tagged in a session that day.
+        /// Tracks tagged on the phone that day, in the Défi or not.
         var tagged: [String] = []
         /// The day's goal, fixed at the first session (so the streak keeps its meaning).
         var quota: Int?

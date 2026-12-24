@@ -15,6 +15,12 @@ struct ChallengeSession: Identifiable {
     let started = Date()
     /// The day's count when the session started (to tell when the goal is reached).
     let doneTodayAtStart: Int
+    /// Tracks of the day's goal already tagged before it (outside the Défi too): the count
+    /// starts after them, 4 / 28 when 3 are done. 0 for a bonus session.
+    var base = 0
+
+    var position: Int { min(base + index + 1, total) }
+    var total: Int { base + ids.count }
 }
 
 /// « Défi » on the iPhone: tag the library a few tracks a day, towards a date you choose.
@@ -64,6 +70,17 @@ final class ChallengeStore: ObservableObject {
             .filter { $0 }
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.otherMusicStarted() }
+        // Tagged by hand anywhere in the app, in the Défi or not: it counts for the day.
+        taggedByHand = TagStore.shared.editedByHand
+            .receive(on: RunLoop.main)
+            .sink { [weak self] id in self?.trackEdited(id) }
+    }
+
+    private var taggedByHand: AnyCancellable?
+
+    private func trackEdited(_ id: String) {
+        guard Self.isTagged(TagStore.shared.tags(for: id)) else { return }
+        if recordTagged(id) { Haptics.success() }
     }
 
     /// Other music started: the Défi pauses, and offers to resume when you come back to it.
@@ -85,6 +102,16 @@ final class ChallengeStore: ObservableObject {
         guard let s = session, s.ids.indices.contains(s.index),
               let t = MusicLibrary.shared.tracksById[s.ids[s.index]] else { return }
         ChallengePlayer.shared.load(t, autoplay: true)
+    }
+
+    /// The ✕, confirmed: the Défi screen closes, then the session ends behind it (ending it
+    /// first showed the start screen for a moment). What was tagged stays counted.
+    func stopAndClose() {
+        isPresented = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            self.finish()
+            self.summary = nil
+        }
     }
 
     /// Drops the paused session for a new one (from today's goal screen).
@@ -204,7 +231,10 @@ final class ChallengeStore: ObservableObject {
         }
         summary = nil
         isPaused = false
-        session = ChallengeSession(ids: ids, doneTodayAtStart: doneToday)
+        var s = ChallengeSession(ids: ids, doneTodayAtStart: doneToday)
+        let quota = quotaToday
+        if doneToday < quota { s.base = doneToday }
+        session = s
         ChallengePlayer.shared.load(first, autoplay: true)
     }
 

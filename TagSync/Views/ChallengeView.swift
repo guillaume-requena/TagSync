@@ -164,6 +164,7 @@ private struct ChallengeSessionView: View {
     @ObservedObject private var tagStore = TagStore.shared
     @ObservedObject private var tagDefs = TagDefinitions.shared
     @ObservedObject private var player = ChallengePlayer.shared
+    @State private var confirmStop = false
 
     private var session: ChallengeSession? { store.session }
 
@@ -207,9 +208,15 @@ private struct ChallengeSessionView: View {
             }
             ToolbarItem(placement: .principal) { progressTitle }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button { store.finish() } label: { Image(systemName: "xmark") }
+                Button { confirmStop = true } label: { Image(systemName: "xmark") }
                     .accessibilityLabel("Arrêter le défi")
             }
+        }
+        .alert("Arrêter le défi ?", isPresented: $confirmStop) {
+            Button("Arrêter", role: .destructive) { store.stopAndClose() }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Les morceaux déjà tagués restent comptés pour aujourd'hui.")
         }
         .onAppear { if let t = track, !store.isPaused { player.load(t, autoplay: false) } }
         .onChange(of: session?.index) { _ in
@@ -219,11 +226,11 @@ private struct ChallengeSessionView: View {
 
     private var progressTitle: some View {
         let s = session
-        let count = s?.ids.count ?? 0
-        let index = min((s?.index ?? 0) + 1, count)
+        let count = s?.total ?? 0
+        let index = s?.position ?? 0
         return VStack(spacing: 4) {
             Text("\(index) / \(count)").font(.headline.monospacedDigit())
-            ProgressView(value: Double(s?.index ?? 0), total: Double(max(count, 1)))
+            ProgressView(value: Double(max(index - 1, 0)), total: Double(max(count, 1)))
                 .frame(width: 200)
         }
         .accessibilityElement(children: .ignore)
@@ -599,7 +606,7 @@ struct ChallengeMiniPlayer: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(track?.title ?? "Défi")
                         .font(.subheadline.bold()).foregroundColor(.primary).lineLimit(1)
-                    Text("Défi · \(min((s?.index ?? 0) + 1, s?.ids.count ?? 0)) / \(s?.ids.count ?? 0)")
+                    Text("Défi · \(s?.position ?? 0) / \(s?.total ?? 0)")
                         .font(.caption).foregroundStyle(.orange).lineLimit(1)
                 }
                 Spacer()

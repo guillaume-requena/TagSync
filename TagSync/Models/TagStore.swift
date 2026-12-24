@@ -5,6 +5,8 @@ class TagStore: ObservableObject {
     static let shared = TagStore()
 
     @Published private(set) var tagMap: [String: TrackTags] = [:]
+    /// A track's tags changed by hand on the phone (not by a sync): the Défi counts it.
+    let editedByHand = PassthroughSubject<String, Never>()
 
     private let fileURL: URL = {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -35,6 +37,7 @@ class TagStore: ObservableObject {
         }
         tagMap[trackID] = t.hasPersistableData ? t : nil
         save()
+        editedByHand.send(trackID)
     }
 
     func toggle(tag: String, inCategory categoryID: String, forTrack trackID: String) {
@@ -53,6 +56,7 @@ class TagStore: ObservableObject {
         }
         tagMap[trackID] = t.hasPersistableData ? t : nil
         save()
+        editedByHand.send(trackID)
     }
 
     func setRating(_ rating: Int, forTrack trackID: String) {
