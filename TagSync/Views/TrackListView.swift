@@ -338,11 +338,7 @@ struct TrackListContent: View {
                     }
                     // Tracks spotted in screenshots of music players.
                     if showChallenge { WishlistToolbarButton(slot: Self.slot) }
-                    Button { showSyncSheet = true } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .frame(width: Self.slot, height: Self.slot)
-                    }
-                    .accessibilityLabel("Synchroniser avec Rekordbox")
+                    SyncToolbarButton(slot: Self.slot) { showSyncSheet = true }
                 }
                 .padding(.horizontal, Self.slotInset)
             }
@@ -812,5 +808,40 @@ extension View {
     @ViewBuilder
     func `if`<Content: View>(_ condition: Bool, transform: (Self) -> Content) -> some View {
         if condition { transform(self) } else { self }
+    }
+}
+
+/// The sync button at the top right, with a blue dot while the phone holds edits Rekordbox
+/// doesn't have yet (tags, rating, genre, label, tracks put in the trash). Its own view, so the
+/// track list doesn't redraw at every tag edit.
+private struct SyncToolbarButton: View {
+    let slot: CGFloat
+    let action: () -> Void
+    @ObservedObject private var tagStore = TagStore.shared
+    @ObservedObject private var trash = PhoneTrash.shared
+    @ObservedObject private var library = MusicLibrary.shared
+
+    private var hasPending: Bool {
+        !trash.pending.isEmpty || tagStore.hasBridgeChanges(tracks: library.tracks)
+    }
+
+    var body: some View {
+        let pending = hasPending
+        Button(action: action) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .frame(width: slot, height: slot)
+                .overlay(alignment: .topTrailing) {
+                    if pending {
+                        Circle()
+                            .fill(Color.blue)
+                            .frame(width: 8, height: 8)
+                            // A thin ring of the bar's colour keeps the dot apart from the arrows.
+                            .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
+                            .offset(x: 1, y: 1)
+                    }
+                }
+        }
+        .accessibilityLabel("Synchroniser avec Rekordbox")
+        .accessibilityValue(pending ? "Modifications à envoyer" : "")
     }
 }

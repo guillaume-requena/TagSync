@@ -269,6 +269,23 @@ class TagStore: ObservableObject {
     }
 
     /// Phone edits Rekordbox doesn't have yet, in the bridge's POST /changes format.
+    /// Whether a sync would send anything, without building the changes: it stops at the first
+    /// edit found, so the toolbar can ask it after every tag edit.
+    func hasBridgeChanges(tracks: [Track]) -> Bool {
+        let categories = ["energy", "style", "components", "situation"]
+        for track in tracks {
+            guard let t = tagMap[track.id] else { continue }
+            if t.rating > 0 && t.rating != t.rekordboxRating { return true }
+            if !t.genreOverride.isEmpty && t.genreOverride != t.rekordboxGenre { return true }
+            if !t.labelOverride.isEmpty && t.labelOverride != t.rekordboxLabel { return true }
+            for cat in categories {
+                if !(t.removedRekordboxTags[cat] ?? []).isEmpty { return true }
+                if t[cat].subtracting(t.rekordboxTags).contains(where: { !TrackTags.isJunkTag($0) }) { return true }
+            }
+        }
+        return false
+    }
+
     func bridgeChanges(tracks: [Track]) -> [BridgeChange] {
         let categories = ["energy", "style", "components", "situation"]
         var changes: [BridgeChange] = []
