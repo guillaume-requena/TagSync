@@ -215,18 +215,20 @@ private struct ChallengeCircular: View {
                 .rotationEffect(.degrees(-90))
                 .padding(4)
                 .widgetAccentable()
-            VStack(spacing: -1) {
+            // Side by side, as on the Défi button in the app; small enough that two digits fit
+            // inside the ring, and three still shrink to fit.
+            HStack(alignment: .center, spacing: 2) {
                 // Filled once today's goal is met, as on the Défi button in the app.
                 Image(systemName: isMet ? "flame.fill" : "flame")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .widgetAccentable()
                 Text("\(entry.streak)")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .minimumScaleFactor(0.6)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 11)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Défi, série de \(entry.streak) jour\(entry.streak > 1 ? "s" : "")")
