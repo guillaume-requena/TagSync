@@ -79,6 +79,9 @@
 		W005 /* ChallengeShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B035 /* ChallengeShared.swift */; };
 		A036 /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B036 /* ChallengeStore.swift */; };
 		A037 /* ChallengeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B037 /* ChallengeView.swift */; };
+		A050 /* ScreenshotScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B050 /* ScreenshotScanner.swift */; };
+		A051 /* WishlistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B051 /* WishlistStore.swift */; };
+		A052 /* WishlistView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B052 /* WishlistView.swift */; };
 		A038 /* TrackFilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B038 /* TrackFilterSheet.swift */; };
 		W006 /* ChallengeWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = X005 /* ChallengeWidget.swift */; };
 		W004 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = B032 /* PlaybackIntents.swift */; };
@@ -151,6 +154,9 @@
 		B035 /* ChallengeShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeShared.swift; sourceTree = "<group>"; };
 		B036 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
 		B037 /* ChallengeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeView.swift; sourceTree = "<group>"; };
+		B050 /* ScreenshotScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotScanner.swift; sourceTree = "<group>"; };
+		B051 /* WishlistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistStore.swift; sourceTree = "<group>"; };
+		B052 /* WishlistView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistView.swift; sourceTree = "<group>"; };
 		B038 /* TrackFilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackFilterSheet.swift; sourceTree = "<group>"; };
 		X005 /* ChallengeWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeWidget.swift; sourceTree = "<group>"; };
 		B032 /* PlaybackIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackIntents.swift; sourceTree = "<group>"; };
@@ -259,6 +265,8 @@
 				B022 /* PlaylistStore.swift */,
 				B033 /* RandomPlay.swift */,
 				B036 /* ChallengeStore.swift */,
+				B051 /* WishlistStore.swift */,
+				B050 /* ScreenshotScanner.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -301,6 +309,7 @@
 				B015 /* MainTabView.swift */,
 				B037 /* ChallengeView.swift */,
 				B038 /* TrackFilterSheet.swift */,
+				B052 /* WishlistView.swift */,
 				B007 /* TrackListView.swift */,
 				B008 /* TrackRowView.swift */,
 				B009 /* TrackTagView.swift */,
@@ -558,6 +567,9 @@
 				A036 /* ChallengeStore.swift in Sources */,
 				A037 /* ChallengeView.swift in Sources */,
 				A038 /* TrackFilterSheet.swift in Sources */,
+				A052 /* WishlistView.swift in Sources */,
+				A051 /* WishlistStore.swift in Sources */,
+				A050 /* ScreenshotScanner.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -331,6 +331,8 @@ struct TrackListContent: View {
                                 .frame(width: Self.slot, height: Self.slot)
                         }
                     }
+                    // Tracks spotted in screenshots of music players.
+                    if showChallenge { WishlistToolbarButton(slot: Self.slot) }
                     Button { showSyncSheet = true } label: {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .frame(width: Self.slot, height: Self.slot)
