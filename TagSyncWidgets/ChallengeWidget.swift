@@ -182,18 +182,63 @@ private struct EmptyChallenge: View {
     }
 }
 
+/// Lock Screen circle: the streak with its flame in the middle, and around it a ring that fills
+/// as today's tracks get tagged, so the empty part of the outline is what is left to tag today.
+/// The system's capacity gauge only showed a bare number, unreadable at a glance, hence a
+/// hand-drawn ring. Opacity, not colour, tells the parts apart: the Lock Screen draws in one tint.
 private struct ChallengeCircular: View {
     let entry: ChallengeEntry
+
+    private var isRestDay: Bool { entry.data != nil && entry.quota == 0 }
+    private var isMet: Bool { entry.quota > 0 && entry.done >= entry.quota }
+    private var left: Int { max(entry.quota - entry.done, 0) }
+
+    /// A rest day has nothing left to tag: a full ring, but dimmed so it doesn't read as a win.
+    private var fraction: Double {
+        if isRestDay { return 1 }
+        guard entry.quota > 0 else { return 0 }
+        return min(Double(entry.done) / Double(entry.quota), 1)
+    }
+
+    private var ringOpacity: Double { isRestDay ? 0.45 : 1 }
+
     var body: some View {
-        Gauge(value: ChallengeRing(done: entry.done, quota: entry.quota).fraction) {
-            Image(systemName: "flame.fill")
-        } currentValueLabel: {
-            Text("\(entry.done)").monospacedDigit()
+        ZStack {
+            AccessoryWidgetBackground()
+            Circle()
+                .stroke(Color.white.opacity(0.25), lineWidth: 5)
+                .padding(4)
+            Circle()
+                .trim(from: 0, to: fraction)
+                .stroke(Color.white.opacity(ringOpacity),
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .padding(4)
+                .widgetAccentable()
+            VStack(spacing: -1) {
+                // Filled once today's goal is met, as on the Défi button in the app.
+                Image(systemName: isMet ? "flame.fill" : "flame")
+                    .font(.system(size: 15, weight: .semibold))
+                    .widgetAccentable()
+                Text("\(entry.streak)")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
         }
-        .gaugeStyle(.accessoryCircularCapacity)
-        .accessibilityLabel("Défi")
-        .accessibilityValue(entry.quota > 0 ? "\(entry.done) sur \(entry.quota)" : "\(entry.done)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Défi, série de \(entry.streak) jour\(entry.streak > 1 ? "s" : "")")
+        .accessibilityValue(accessibilityValue)
         .containerBackground(for: .widget) {}
+    }
+
+    private var accessibilityValue: String {
+        if entry.data == nil { return "Ouvre le Défi dans TagSync" }
+        if isRestDay { return "Jour de repos" }
+        if isMet { return "Objectif du jour atteint, \(entry.done) morceaux tagués" }
+        return "\(entry.done) sur \(entry.quota) aujourd'hui, encore \(left) à taguer"
     }
 }
 
