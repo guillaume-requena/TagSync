@@ -16,6 +16,9 @@ class PlayerController: ObservableObject {
     @Published var isActive:          Bool    = false
     @Published var showNowPlaying:    Bool    = false
     @Published var upNextQueue:       [Track] = []
+    /// What the player will play after the current track, in the list it was started from
+    /// (the « Puis, dans la liste » part of À suivre). Capped: nobody scrolls 400 rows ahead.
+    @Published private(set) var laterInList: [Track] = []
 
     /// The canonical ordered list the user is browsing (used to resume after Up Next).
     private var baseQueue: [Track] = []
@@ -46,12 +49,45 @@ class PlayerController: ObservableObject {
     func addToUpNext(_ track: Track) {
         guard !upNextQueue.contains(where: { $0.id == track.id }) else { return }
         upNextQueue.append(track)
+        refreshLaterInList()
         saveState()
     }
 
     func removeFromUpNext(at offsets: IndexSet) {
         upNextQueue.remove(atOffsets: offsets)
+        refreshLaterInList()
         saveState()
+    }
+
+    func moveUpNext(from offsets: IndexSet, to destination: Int) {
+        upNextQueue.move(fromOffsets: offsets, toOffset: destination)
+        saveState()
+    }
+
+    /// Plays a track further down the list now: the player jumps to it inside the same queue,
+    /// so what follows it stays the list's order.
+    func jump(toLater track: Track) {
+        guard let item = MusicLibrary.shared.mediaItem(for: track) else { return }
+        player.nowPlayingItem = item
+        player.play()
+    }
+
+    /// Reads the system player's queue from just after the current track. Tracks you added by
+    /// hand are listed above it already, so they are left out here.
+    private func refreshLaterInList() {
+        let library = MusicLibrary.shared
+        let index = player.indexOfNowPlayingItem
+        guard index != NSNotFound, index + 1 < playerQueueIDs.count else {
+            if !laterInList.isEmpty { laterInList = [] }
+            return
+        }
+        let added = Set(upNextQueue.map(\.id))
+        var seen: Set<String> = [nowPlayingTrackID]
+        let later = playerQueueIDs[(index + 1)...]
+            .filter { !added.contains($0) && seen.insert($0).inserted }
+            .prefix(200)
+            .compactMap { library.tracksById[$0] }
+        if later.map(\.id) != laterInList.map(\.id) { laterInList = later }
     }
 
     // MARK: – Playback
@@ -94,6 +130,7 @@ class PlayerController: ObservableObject {
         isPlaying = true
         isActive  = true
         PlaybackProgress.shared.reset()
+        refreshLaterInList()
         saveState()
         NowPlayingShare.publish()
     }
@@ -139,6 +176,7 @@ class PlayerController: ObservableObject {
             self.nowPlayingArtist  = item.artist ?? ""
             self.nowPlayingTrackID = String(item.persistentID)
             PlaybackProgress.shared.reset()
+            self.refreshLaterInList()
             self.saveState()
             NowPlayingShare.publish()
         }
@@ -207,6 +245,7 @@ class PlayerController: ObservableObject {
                 let duration = currentItem.playbackDuration
                 self.player.currentPlaybackTime = duration > 0 ? min(state.time, max(duration - 1, 0)) : state.time
                 PlaybackProgress.shared.refresh()
+                self.refreshLaterInList()
             }
         }
     }

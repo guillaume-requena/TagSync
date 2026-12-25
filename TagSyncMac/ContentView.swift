@@ -18,7 +18,10 @@ struct ContentView: View {
             // It lives in the detail column so the sidebar keeps the system's floating look.
             VStack(spacing: 0) {
             HStack(spacing: 0) {
-            if library.source == .challenge {
+            if library.source == .trash {
+                // Corbeille: its own list, without filters or side panel.
+                TrashView().toolbarCentreArea()
+            } else if library.source == .challenge {
                 // Défi: the whole width, no filters or side panel, so nothing distracts from tagging.
                 if library.loadedOnce { ChallengeView().toolbarCentreArea() }
                 else { ProgressView("Lecture de la bibliothèque Rekordbox…").frame(maxWidth: .infinity, maxHeight: .infinity) }

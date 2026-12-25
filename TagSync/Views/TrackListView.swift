@@ -233,6 +233,11 @@ struct TrackListContent: View {
             .tint(.orange)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // To the trash, not deleted: it can be put back until the next sync, and only the
+            // Mac deletes it for real.
+            Button(role: .destructive) { PhoneTrash.shared.add(track) } label: {
+                Label("Supprimer", systemImage: "trash")
+            }
             Button { playlistSheetTrack = track } label: {
                 Label("Playlist", systemImage: "music.note.list")
             }

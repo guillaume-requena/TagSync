@@ -93,6 +93,9 @@ struct SidebarView: View {
                 Label("Hors playlists", systemImage: "tray")
                     .badge(library.unplacedTracks.count)
                     .tag(Source.unplaced)
+                Label("Corbeille", systemImage: library.trash.isEmpty ? "trash" : "trash.fill")
+                    .badge(library.trash.count)
+                    .tag(Source.trash)
             }
 
             Section {

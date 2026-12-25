@@ -60,6 +60,10 @@ class MusicLibrary: ObservableObject {
     private(set) var artistNames:     [String]          = []
     private(set) var genreNames:      [String]          = []
 
+    /// Every track, those in the trash included (`tracks` and the artist / genre lists leave
+    /// them out; the id and title lookups keep them, for sync and playback).
+    private var allTracks: [Track] = []
+
     // Raw MPMediaItems for playback
     private(set) var mediaItems: [String: MPMediaItem] = [:]
 
@@ -195,6 +199,22 @@ class MusicLibrary: ObservableObject {
         }
     }
 
+    /// Leaves the tracks in the trash out of the lists. Called after loading and whenever the
+    /// trash changes. `allTracks` is sorted by title, and filtering and grouping keep that order.
+    func applyTrash() {
+        let trash = PhoneTrash.shared
+        let visible = allTracks.filter { !trash.hides($0) }
+        let byArtist = Dictionary(grouping: visible, by: \.artist)
+        let byGenre  = Dictionary(grouping: visible, by: \.genre)
+        tracksByArtist = byArtist
+        tracksByGenre  = byGenre
+        artistNames = byArtist.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        genreNames  = byGenre.keys
+            .filter { !$0.isEmpty && $0 != "Unknown" }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        tracks = visible
+    }
+
     private func loadTracks() {
         isLoading = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -220,16 +240,6 @@ class MusicLibrary: ObservableObject {
                 mediaMap[track.id] = item
             }
             tracks.sort { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-
-            // Build index on background thread
-            let byArtist = Dictionary(grouping: tracks, by: \.artist)
-                .mapValues { $0.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending } }
-            let byGenre  = Dictionary(grouping: tracks, by: \.genre)
-                .mapValues { $0.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending } }
-            let sortedArtists = byArtist.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-            let sortedGenres  = byGenre.keys
-                .filter { !$0.isEmpty && $0 != "Unknown" }
-                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 
             // Build ID index + detect duplicate persistent IDs
             var byId: [String: Track] = [:]
@@ -275,14 +285,11 @@ class MusicLibrary: ObservableObject {
             let allWarnings = duplicateIDWarnings + duplicateTrackWarnings + cloudWarnings
 
             DispatchQueue.main.async {
-                self?.tracks             = tracks
+                self?.allTracks          = tracks
                 self?.mediaItems         = mediaMap
-                self?.tracksByArtist     = byArtist
-                self?.tracksByGenre      = byGenre
                 self?.tracksById         = byId
                 self?.tracksByTitleArtist = byTitleArtistSingle
-                self?.artistNames        = sortedArtists
-                self?.genreNames         = sortedGenres
+                self?.applyTrash()
                 self?.warnings           = allWarnings
                 self?.isLoading          = false
                 // Back to the track that was playing before iOS ended the app (paused).
@@ -360,5 +367,74 @@ enum TrackRefs {
         }
         for c in current { refs[c.id] = c.key }
         if let data = try? JSONEncoder().encode(refs) { try? data.write(to: fileURL, options: .atomic) }
+    }
+}
+
+// MARK: – Trash
+
+/// Tracks deleted on the phone. The phone deletes nothing itself: at the next sync they go to
+/// the Mac's trash, and only the Mac deletes them for real. Until then they can be put back.
+/// Tracks the Mac holds in its trash stay hidden here too.
+final class PhoneTrash: ObservableObject {
+    static let shared = PhoneTrash()
+
+    struct Entry: Codable, Identifiable, Hashable {
+        let id: String          // the track's persistent id on this phone
+        let title: String
+        let artist: String
+    }
+
+    /// Waiting for the next sync.
+    @Published private(set) var pending: [Entry] = [] { didSet { save() } }
+    /// Title + artist of what the Mac's trash held at the last sync.
+    @Published private(set) var onMac: Set<String> = [] { didSet { save() } }
+
+    private let defaults = UserDefaults.standard
+    private enum Keys { static let pending = "trash.pending", onMac = "trash.onMac" }
+
+    private init() {
+        if let data = defaults.data(forKey: Keys.pending),
+           let list = try? JSONDecoder().decode([Entry].self, from: data) { pending = list }
+        onMac = Set(defaults.stringArray(forKey: Keys.onMac) ?? [])
+    }
+
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(pending), forKey: Keys.pending)
+        defaults.set(Array(onMac), forKey: Keys.onMac)
+    }
+
+    /// Same folding as the Mac (case, accents, punctuation), so its names match the phone's.
+    static func key(_ title: String, _ artist: String) -> String {
+        let fold = { (s: String) in
+            String(s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || CharacterSet.whitespaces.contains($0) }
+                .map(Character.init))
+        }
+        return fold(title) + "\u{1F}" + fold(artist)
+    }
+
+    func hides(_ t: Track) -> Bool {
+        pending.contains { $0.id == t.id } || onMac.contains(Self.key(t.title, t.artist))
+    }
+
+    func add(_ t: Track) {
+        guard !pending.contains(where: { $0.id == t.id }) else { return }
+        let player = PlayerController.shared
+        if player.isActive && player.nowPlayingTrackID == t.id { player.skipToNext() }
+        pending.append(Entry(id: t.id, title: t.title, artist: t.artist))
+        MusicLibrary.shared.applyTrash()
+    }
+
+    func putBack(_ ids: Set<String>) {
+        pending.removeAll { ids.contains($0.id) }
+        MusicLibrary.shared.applyTrash()
+    }
+
+    /// After a sync: these were handed to the Mac, whose trash now holds `macTrash`.
+    func synced(sent: [Entry], macTrash: [(title: String, artist: String)]) {
+        let sentIds = Set(sent.map(\.id))
+        pending.removeAll { sentIds.contains($0.id) }
+        onMac = Set(macTrash.map { Self.key($0.title, $0.artist) })
+        MusicLibrary.shared.applyTrash()
     }
 }

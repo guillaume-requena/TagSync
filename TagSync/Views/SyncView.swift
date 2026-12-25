@@ -4,6 +4,7 @@ import SwiftUI
 struct SyncView: View {
     @ObservedObject private var bridge  = BridgeClient.shared
     @ObservedObject private var library = MusicLibrary.shared
+    @ObservedObject private var trash   = PhoneTrash.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var preview: [BridgeChange] = []
@@ -17,6 +18,10 @@ struct SyncView: View {
                 Section {
                     NavigationLink { ChangesView() } label: {
                         Label("iPhone Changes", systemImage: "list.bullet.clipboard")
+                    }
+                    NavigationLink { PhoneTrashView() } label: {
+                        Label("Corbeille", systemImage: trash.pending.isEmpty ? "trash" : "trash.fill")
+                            .badge(trash.pending.count)
                     }
                 }
                 if bridge.isFirstSync { firstSyncSection }
@@ -170,5 +175,43 @@ private struct ChangesPreview: View {
                 ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() } }
             }
         }
+    }
+}
+
+/// Tracks deleted on the phone, waiting for the next sync. Swipe to put one back.
+private struct PhoneTrashView: View {
+    @ObservedObject private var trash = PhoneTrash.shared
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(trash.pending.reversed()) { e in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(e.title).lineLimit(1)
+                        Text(e.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button { withAnimation(Motion.standard) { trash.putBack([e.id]) } } label: {
+                            Label("Remettre", systemImage: "arrow.uturn.backward")
+                        }
+                        .tint(.blue)
+                    }
+                }
+            } footer: {
+                Text("À la prochaine synchro, ces morceaux vont dans la corbeille de TagSync sur le Mac. Rien n'est effacé tant que tu ne la vides pas sur le Mac. Ils restent dans l'app Musique de l'iPhone jusqu'à sa prochaine synchro avec le Mac.")
+            }
+        }
+        .overlay {
+            if trash.pending.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "trash").font(.largeTitle).foregroundColor(.secondary)
+                    Text("Rien à envoyer").font(.headline)
+                    Text("Glisse un morceau vers la gauche › Supprimer.")
+                        .font(.subheadline).foregroundColor(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Corbeille")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

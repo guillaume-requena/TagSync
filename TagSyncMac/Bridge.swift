@@ -2,6 +2,18 @@ import Foundation
 
 // MARK: – Wire format (matches GET /tracks and GET /status in tagsync_bridge.py)
 
+/// A track in the trash. From the Mac it carries the file; from the iPhone only the names
+/// (the phone doesn't know where files are), so the Mac finds the track itself.
+struct TrashEntry: Decodable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    let artist: String
+    let path: String?
+    let source: String
+    let addedAt: String
+    var fromPhone: Bool { source == "phone" }
+}
+
 struct Track: Decodable, Identifiable, Hashable {
     let id: String
     let title: String
@@ -282,6 +294,31 @@ enum BridgeAPI {
         struct Body: Encodable { let id: String; let image: String; let album: String? }
         _ = try await send("/artwork", method: "POST",
                            body: Body(id: id, image: image.base64EncodedString(), album: album))
+    }
+
+    // MARK: Trash (kept by the bridge; nothing is written to Rekordbox until it is emptied)
+
+    struct TrashAdd: Encodable {
+        let title: String
+        let artist: String
+        let path: String
+        var source = "mac"
+    }
+
+    private struct TrashReply: Decodable { let trash: [TrashEntry] }
+
+    static func trash() async throws -> [TrashEntry] {
+        try JSONDecoder().decode(TrashReply.self, from: try await send("/trash", timeout: 15)).trash
+    }
+
+    static func trash(add: [TrashAdd]) async throws -> [TrashEntry] {
+        let data = try await send("/trash", method: "POST", body: ["add": add], timeout: 15)
+        return try JSONDecoder().decode(TrashReply.self, from: data).trash
+    }
+
+    static func trash(remove ids: [String]) async throws -> [TrashEntry] {
+        let data = try await send("/trash", method: "POST", body: ["remove": ids], timeout: 15)
+        return try JSONDecoder().decode(TrashReply.self, from: data).trash
     }
 
     static func conflicts() async throws -> [Conflict] {

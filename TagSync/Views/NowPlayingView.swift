@@ -342,40 +342,51 @@ struct NowPlayingView: View {
 
     // MARK: – Up Next tab
 
+    /// « À suivre », as on the Mac and in Spotify: the track playing, the tracks you added,
+    /// then the rest of the list the player is walking through.
     var upNextTab: some View {
         Group {
-            if player.upNextQueue.isEmpty {
+            if !player.isActive && player.upNextQueue.isEmpty {
                 VStack(spacing: 20) {
                     Spacer()
                     Image(systemName: "text.line.first.and.arrowtriangle.forward")
                         .font(.system(size: 48)).foregroundColor(.orange.opacity(0.5))
-                    Text("Up Next is empty").font(.title3.bold())
-                    Text("Swipe right on any track in the\nlibrary to add it to the queue.")
+                    Text("Rien en lecture").font(.title3.bold())
+                    Text("Lance un morceau, ou glisse un morceau\nvers la droite pour l'ajouter à la file.")
                         .font(.body).multilineTextAlignment(.center).foregroundColor(.secondary)
                     Spacer()
                 }
                 .padding(32)
             } else {
                 List {
-                    ForEach(player.upNextQueue) { track in
-                        HStack(spacing: 12) {
-                            TrackArtworkView(track: track, size: 40)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(track.title).font(.body).lineLimit(1)
-                                Text(track.artist).font(.caption).foregroundColor(.secondary).lineLimit(1)
-                            }
-                            Spacer()
-                            let key = tagStore.tags(for: track.id).key
-                            if !key.isEmpty { CamelotBadge(keyString: key) }
+                    if let now = nowPlayingTrack {
+                        Section("En lecture") {
+                            QueueRow(track: now, keyString: tagStore.tags(for: now.id).key, isPlaying: true)
                         }
-                        .padding(.vertical, 4)
                     }
-                    .onDelete { player.removeFromUpNext(at: $0) }
+                    if !player.upNextQueue.isEmpty {
+                        Section("Ajoutés par toi") {
+                            ForEach(player.upNextQueue) { track in
+                                QueueRow(track: track, keyString: tagStore.tags(for: track.id).key)
+                            }
+                            .onDelete { player.removeFromUpNext(at: $0) }
+                            .onMove { player.moveUpNext(from: $0, to: $1) }
+                        }
+                    }
+                    if !player.laterInList.isEmpty {
+                        Section("Puis, dans la liste") {
+                            ForEach(player.laterInList) { track in
+                                Button { player.jump(toLater: track) } label: {
+                                    QueueRow(track: track, keyString: tagStore.tags(for: track.id).key)
+                                }
+                                .buttonStyle(.pressable)
+                                .accessibilityHint("Lire maintenant")
+                            }
+                        }
+                    }
                 }
                 .listStyle(.plain)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) { EditButton() }
-                }
+                .animation(Motion.standard, value: player.nowPlayingTrackID)
             }
         }
     }
@@ -479,6 +490,32 @@ private struct TrackMatch: Identifiable {
     let score: Double
 
     var id: String { track.id }
+}
+
+// MARK: – À suivre row
+
+private struct QueueRow: View {
+    let track: Track
+    let keyString: String
+    var isPlaying = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TrackArtworkView(track: track, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.body.weight(isPlaying ? .semibold : .regular))
+                    .foregroundColor(isPlaying ? .accentColor : .primary)
+                    .lineLimit(1)
+                Text(track.shownBPM > 0 ? "\(track.artist) · \(Int(track.shownBPM.rounded())) BPM" : track.artist)
+                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
+            }
+            Spacer()
+            if !keyString.isEmpty { CamelotBadge(keyString: keyString) }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
 }
 
 // MARK: – Match results sheet

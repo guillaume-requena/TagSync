@@ -234,9 +234,12 @@ class TagStore: ObservableObject {
     func applyBridgeLibrary(_ library: [String: TrackTags], tracksByTitleArtist: [String: Track],
                             safe: Bool, moved: Bool = false) -> Int {
         var matched = 0
+        // Merged into a copy, published once: changing `tagMap` track by track redrew every
+        // screen thousands of times and froze scrolling during a sync.
+        var map = tagMap
         for (key, incoming) in library {
             guard let track = tracksByTitleArtist[key.lowercased()] else { continue }
-            let before = tags(for: track.id)
+            let before = map[track.id] ?? TrackTags()
             var merged = Self.merge(rekordbox: incoming, into: before, safe: safe, moved: moved)
             // Label cleared in Rekordbox (e.g. a wrong label removed on the Mac): drop the phone's
             // copy of that label too. A label the phone set itself (different value) stays.
@@ -244,9 +247,10 @@ class TagStore: ObservableObject {
                 if merged.labelOverride == before.rekordboxLabel { merged.labelOverride = "" }
                 merged.rekordboxLabel = ""
             }
-            tagMap[track.id] = merged.hasPersistableData ? merged : nil
+            map[track.id] = merged.hasPersistableData ? merged : nil
             matched += 1
         }
+        tagMap = map
         save()
         return matched
     }

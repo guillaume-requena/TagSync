@@ -72,7 +72,7 @@ struct InspectorView: View {
                         Button(role: .destructive) { toDelete = [t.id] } label: {
                             Label("Supprimer", systemImage: "trash")
                         }
-                        .help("Supprimer ce morceau de ta bibliothèque (Rekordbox, Musique, fichier à la corbeille)")
+                        .help("Mettre ce morceau à la corbeille (rien n'est effacé tant qu'elle n'est pas vidée)")
                     }
                     .controlSize(.small)
 

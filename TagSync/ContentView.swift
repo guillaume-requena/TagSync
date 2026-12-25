@@ -30,6 +30,10 @@ struct ContentView: View {
                         challenge.isPresented = true
                     }
                 }
+                // The die on a Lock Screen widget: play a random track near its tempo.
+                if let bpm = WidgetShared.randomBPM(in: url) {
+                    Task { await RandomPlay.playRandom(near: Double(bpm)) }
+                }
             }
     }
 }

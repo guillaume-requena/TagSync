@@ -263,6 +263,10 @@ final class BridgeClient: ObservableObject {
                 _ = try await request("/changes", method: "POST", body: body)
             }
 
+            // 2b. Tracks deleted on the phone go to the Mac's trash (nothing is deleted from
+            //     here); the Mac's trash, as it is now, stays hidden on the phone.
+            let trashed = try await syncTrash()
+
             // 3. Pull Rekordbox (the bridge includes still-queued changes in what it returns).
             let matched = try await pull(safe: isFirstSync)
 
@@ -274,6 +278,7 @@ final class BridgeClient: ObservableObject {
             var parts = ["\(matched) tracks updated from Rekordbox"]
             if switchedLibrary { parts.insert("New Rekordbox library: safe sync, nothing deleted", at: 0) }
             if !changes.isEmpty { parts.append("\(changes.count) track edit(s) sent") }
+            if trashed > 0 { parts.append("\(trashed) morceau\(trashed > 1 ? "x" : "") mis dans la corbeille du Mac") }
             if let s = status, s.pendingChanges > 0, s.rekordboxRunning {
                 parts.append("they'll be written to Rekordbox when you close it")
             }
@@ -283,10 +288,33 @@ final class BridgeClient: ObservableObject {
         }
     }
 
+    /// Sends the phone's trash to the Mac's and reads what the Mac's trash holds. Returns how
+    /// many tracks were sent.
+    private func syncTrash() async throws -> Int {
+        struct Add: Encodable { let title: String; let artist: String }
+        struct Item: Decodable { let title: String; let artist: String }
+        struct Reply: Decodable { let trash: [Item] }
+        let trash = PhoneTrash.shared
+        let sent = trash.pending
+        let data: Data
+        if sent.isEmpty {
+            data = try await request("/trash")
+        } else {
+            let body = try JSONEncoder().encode(["add": sent.map { Add(title: $0.title, artist: $0.artist) }])
+            data = try await request("/trash", method: "POST", body: body)
+        }
+        let reply = try JSONDecoder().decode(Reply.self, from: data)
+        trash.synced(sent: sent, macTrash: reply.trash.map { ($0.title, $0.artist) })
+        return sent.count
+    }
+
     /// GET /library and merge it into the phone's tags and playlists.
     private func pull(safe: Bool) async throws -> Int {
         let data = try await request("/library", timeout: 60)
-        let lib  = try JSONDecoder().decode(BridgeLibrary.self, from: data)
+        // A few MB of JSON: decoded off the main thread, so the screen keeps scrolling.
+        let lib  = try await Task.detached(priority: .userInitiated) {
+            try JSONDecoder().decode(BridgeLibrary.self, from: data)
+        }.value
         let library = MusicLibrary.shared
 
         // The tag editor offers Rekordbox's sections and My Tags.

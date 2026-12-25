@@ -339,20 +339,19 @@ class PlaylistStore: ObservableObject {
             }
         }
 
+        // Title + artist → id, built once: looking each playlist entry up in the whole library
+        // (thousands × thousands) froze the app during a sync. The first track wins, as before.
+        var idByName: [String: String] = [:]
+        for t in tracks {
+            let key = "\(t.title.lowercased())|||\(t.artist.lowercased())"
+            if idByName[key] == nil { idByName[key] = t.id }
+        }
+
         for ip in imported {
             let fp = ip.folderPath ?? ""
 
             // Resolve title+artist → persistent IDs
-            var resolvedIDs: [String] = []
-            for it in ip.tracks {
-                let tl = it.title.lowercased()
-                let al = it.artist.lowercased()
-                if let match = tracks.first(where: {
-                    $0.title.lowercased() == tl && $0.artist.lowercased() == al
-                }) {
-                    resolvedIDs.append(match.id)
-                }
-            }
+            let resolvedIDs = ip.tracks.compactMap { idByName["\($0.title.lowercased())|||\($0.artist.lowercased())"] }
             guard !resolvedIDs.isEmpty else { continue }
 
             // Skip playlists the user has deliberately deleted on the phone

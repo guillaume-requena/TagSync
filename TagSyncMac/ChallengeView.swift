@@ -406,7 +406,7 @@ private struct ChallengeSessionView: View {
                 Image(systemName: "trash")
             }
             .controlSize(.large)
-            .help("Supprimer ce morceau de ta bibliothèque")
+            .help("Mettre ce morceau à la corbeille")
             Button { validate() } label: {
                 HStack(spacing: 6) { Text("Valider, suivant"); KeyHint("↩") }.padding(.horizontal, 6)
             }

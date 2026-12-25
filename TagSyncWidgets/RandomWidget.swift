@@ -332,6 +332,8 @@ private struct CircularView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Morceau au hasard vers \(entry.targetBPM) BPM")
+        // When the Lock Screen opens the app instead of running the button, the app plays.
+        .widgetURL(WidgetShared.randomURL(bpm: entry.targetBPM))
         .containerBackground(for: .widget) {}
     }
 }
@@ -361,6 +363,7 @@ private struct RectangularView: View {
             }
         }
         .buttonStyle(.plain)
+        .widgetURL(WidgetShared.randomURL(bpm: entry.targetBPM))
         .containerBackground(for: .widget) {}
     }
 }

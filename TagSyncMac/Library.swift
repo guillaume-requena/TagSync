@@ -6,6 +6,7 @@ enum Source: Hashable {
     case recent             // « Ajouts récents »
     case unplaced           // « Hors playlists »: in no playlist (so not on the USB key)
     case challenge          // « Défi »: tag a few tracks a day
+    case trash              // « Corbeille »: set aside, deleted for real only when emptied
     case browse(BrowseKind) // Artistes, Albums, Genres, Labels
     case playlist(String)   // Playlist.id
 }
@@ -76,6 +77,17 @@ final class Library {
         return h
     }
     private(set) var byId: [String: Track] = [:]
+    /// Every local track as served, those in the trash included (`tracks` leaves them out).
+    @ObservationIgnored private var allTracks: [Track] = []
+    /// The trash, and what each entry stands for in the library (see `applyTrash`).
+    private(set) var trash: [TrashEntry] = []
+    private(set) var trashMatches: [String: TrashMatch] = [:]
+
+    enum TrashMatch: Hashable {
+        case found(Track)
+        case missing            // no such track (already gone, or renamed)
+        case several(Int)       // the phone's names fit more than one track: not guessed
+    }
     private(set) var playlists: [Playlist] = []
     private(set) var myTags: [TagCategory: [String]] = [:]
     private(set) var tagsyncFolder = "TagSync"
@@ -122,8 +134,9 @@ final class Library {
             // Streaming tracks in Rekordbox (e.g. "soundcloud:tracks:…") have no file here, and the
             // sampler loops Rekordbox installs itself (…/rekordbox/Sampler/…) aren't music: both hidden.
             let local = feed.tracks.filter { $0.path.hasPrefix("/") && !$0.path.contains("/rekordbox/Sampler/") }
-            tracks = local
-            byId = Dictionary(local.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            allTracks = local
+            if let t = try? await BridgeAPI.trash() { trash = t }
+            applyTrash()
             playlists = feed.playlists
             tagsyncFolder = feed.tagsyncFolder
             var tags: [TagCategory: [String]] = [:]
@@ -186,6 +199,7 @@ final class Library {
         case .recent: "Ajouts récents"
         case .unplaced: "Hors playlists"
         case .challenge: "Défi"
+        case .trash: "Corbeille"
         case .browse(let k): browseSelection[k].map { $0.isEmpty ? k.noneTitle : $0 } ?? k.title
         case .playlist: currentPlaylist?.name ?? "Bibliothèque"
         }
@@ -205,7 +219,7 @@ final class Library {
             return Array(tracks.sorted { $0.addedAt > $1.addedAt }.prefix(Self.recentCount))
         case .unplaced:
             return unplacedTracks
-        case .challenge:
+        case .challenge, .trash:
             return []
         case .browse(let k):
             guard let v = browseSelection[k] else { return [] }
@@ -343,9 +357,33 @@ final class Library {
         return nil
     }
 
-    /// Deletes tracks from the library: gone here at once, then from Rekordbox (with a backup, when
-    /// it is closed, playlists included) and from Music.app, the file going to the Trash.
-    func deleteTracks(_ ids: [String]) {
+    // MARK: Trash
+
+    /// Finds each trash entry's track (by file, or for the phone's entries by title and artist,
+    /// and only when exactly one track fits) and hides those tracks from every list.
+    private func applyTrash() {
+        let byPath = Dictionary(allTracks.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+        let nameKey = { (title: String, artist: String) in
+            Self.searchKey(title) + "\u{1F}" + Self.searchKey(artist) }
+        let byName = Dictionary(grouping: allTracks) { nameKey($0.title, $0.artist) }
+        var matches: [String: TrashMatch] = [:]
+        for e in trash {
+            if let path = e.path {
+                matches[e.id] = byPath[path].map(TrashMatch.found) ?? .missing
+            } else {
+                let fits = byName[nameKey(e.title, e.artist)] ?? []
+                matches[e.id] = fits.count == 1 ? .found(fits[0]) : fits.isEmpty ? .missing : .several(fits.count)
+            }
+        }
+        trashMatches = matches
+        let hidden = Set(matches.values.compactMap { if case .found(let t) = $0 { t.id } else { nil } })
+        tracks = allTracks.filter { !hidden.contains($0.id) }
+        byId = Dictionary(tracks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// « Supprimer »: the tracks go to the trash, hidden at once and still whole in Rekordbox and
+    /// Music, so it can be undone. Only emptying the trash deletes them.
+    func moveToTrash(_ ids: [String]) {
         let gone = ids.compactMap { byId[$0] }
         guard !gone.isEmpty else { return }
         let set = Set(gone.map(\.id))
@@ -354,14 +392,52 @@ final class Library {
         }
         tracks.removeAll { set.contains($0.id) }
         for id in set { byId[id] = nil }
-        for i in playlists.indices where playlists[i].trackIds.contains(where: set.contains) {
-            playlists[i].trackIds.removeAll(where: set.contains)
+        Task {
+            do { trash = try await BridgeAPI.trash(add: gone.map { .init(title: $0.title, artist: $0.artist, path: $0.path) }) }
+            catch { errorMessage = error.localizedDescription }
+            applyTrash()            // on failure, this brings them back
         }
-        push(gone.map { t in
-            var c = BridgeAPI.Change(title: t.title, artist: t.artist)
-            c.delete = .init(path: t.path)
-            return c
-        })
+    }
+
+    /// Takes entries out of the trash: their tracks come back in the lists.
+    func restore(_ entryIds: Set<String>) {
+        guard !entryIds.isEmpty else { return }
+        trash.removeAll { entryIds.contains($0.id) }
+        applyTrash()
+        Task {
+            do { trash = try await BridgeAPI.trash(remove: Array(entryIds)) }
+            catch { errorMessage = error.localizedDescription }
+            applyTrash()
+        }
+    }
+
+    /// Deletes the entries' tracks for real: from Rekordbox (with a backup, when it is closed,
+    /// playlists included) and from Music.app, the file going to the Mac's Trash. Entries whose
+    /// track isn't found are left in the trash, to be looked at.
+    func deleteForever(_ entryIds: Set<String>) {
+        let doomed = trash.filter { entryIds.contains($0.id) }.compactMap { e -> (String, Track)? in
+            if case .found(let t) = trashMatches[e.id] { (e.id, t) } else { nil }
+        }
+        guard !doomed.isEmpty else { return }
+        let ids = Set(doomed.map(\.1.id))
+        allTracks.removeAll { ids.contains($0.id) }
+        for i in playlists.indices where playlists[i].trackIds.contains(where: ids.contains) {
+            playlists[i].trackIds.removeAll(where: ids.contains)
+        }
+        trash.removeAll { e in doomed.contains { $0.0 == e.id } }
+        applyTrash()
+        Task {
+            do {
+                try await BridgeAPI.send(changes: doomed.map { _, t in
+                    var c = BridgeAPI.Change(title: t.title, artist: t.artist)
+                    c.delete = .init(path: t.path)
+                    return c
+                })
+                trash = try await BridgeAPI.trash(remove: doomed.map(\.0))
+                await refreshStatus()
+            } catch { errorMessage = error.localizedDescription }
+            applyTrash()
+        }
     }
 
     private func update(_ t: Track) {

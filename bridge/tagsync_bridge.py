@@ -35,6 +35,10 @@ data/bridge_token.txt):
                     category for it (tag setup in the Mac app; TagSync setting, not in Rekordbox)
                     | {"op": "single", "category": "energy", "on": bool}       one tag per track
     GET  /history   results of past applies
+    GET  /trash     {"trash": [{id, title, artist, path?, source, addedAt}]}
+    POST /trash     {"add": [{title, artist, path?}]} | {"remove": [id, ...]}
+                    The trash: tracks set aside, from the Mac or the phone. Nothing is written
+                    to Rekordbox here; only the Mac deletes them for real (POST /changes "delete").
 
 Usage:
     python3 tagsync_bridge.py                     # serve on port 8765
@@ -79,6 +83,7 @@ HISTORY_PATH = DATA_DIR / "bridge_history.json"
 TOKEN_PATH = DATA_DIR / "bridge_token.txt"
 SECTIONS_PATH = DATA_DIR / "tag_sections.json"
 LABELS_PATH = DATA_DIR / "labels.json"
+TRASH_PATH = DATA_DIR / "trash.json"
 BACKUP_DIR = DATA_DIR / "backups"
 KEEP_BACKUPS = 10
 APPLY_POLL_SECONDS = 10
@@ -117,13 +122,14 @@ def save_sections(**values) -> None:
 
 
 def set_data_dir(path: Path) -> None:
-    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR, SECTIONS_PATH, LABELS_PATH
+    global DATA_DIR, QUEUE_PATH, HISTORY_PATH, TOKEN_PATH, BACKUP_DIR, SECTIONS_PATH, LABELS_PATH, TRASH_PATH
     DATA_DIR = path
     QUEUE_PATH = DATA_DIR / "bridge_queue.json"
     HISTORY_PATH = DATA_DIR / "bridge_history.json"
     TOKEN_PATH = DATA_DIR / "bridge_token.txt"
     SECTIONS_PATH = DATA_DIR / "tag_sections.json"
     LABELS_PATH = DATA_DIR / "labels.json"
+    TRASH_PATH = DATA_DIR / "trash.json"
     BACKUP_DIR = DATA_DIR / "backups"
 
 
@@ -664,6 +670,52 @@ def save_labels(labels: list) -> list[str]:
     out = sorted(clean.values(), key=str.casefold)
     write_json(LABELS_PATH, out)
     return out
+
+
+# ── Trash ─────────────────────────────────────────────────────────────────────
+# Tracks set aside before being deleted. A plain list in TRASH_PATH, never written to
+# Rekordbox: the Mac shows them, and deletes them for real only when the user empties it.
+# The phone doesn't know file paths, so its entries carry only title + artist; the Mac
+# finds the track and shows it before anything is deleted.
+
+
+def trash_list() -> list[dict]:
+    items = read_json(TRASH_PATH, [])
+    return items if isinstance(items, list) else []
+
+
+def trash_add(entries: list) -> list[dict]:
+    items = trash_list()
+    have_paths = {i["path"] for i in items if i.get("path")}
+    have_names = {track_key(i["title"], i["artist"]) for i in items if not i.get("path")}
+    for e in entries:
+        if not isinstance(e, dict):
+            raise BadRequest("each trash entry must be an object")
+        title, artist = str(e.get("title") or "").strip(), str(e.get("artist") or "").strip()
+        path = str(e.get("path") or "")
+        if not title:
+            raise BadRequest("a trash entry needs a 'title'")
+        if path and not path.startswith("/"):
+            raise BadRequest("a trash entry's 'path' must be absolute")
+        if (path and path in have_paths) or (not path and track_key(title, artist) in have_names):
+            continue
+        entry = {"id": uuid.uuid4().hex, "title": title, "artist": artist,
+                 "source": "mac" if e.get("source") == "mac" else "phone", "addedAt": iso_now()}
+        if path:
+            entry["path"] = path
+            have_paths.add(path)
+        else:
+            have_names.add(track_key(title, artist))
+        items.append(entry)
+    write_json(TRASH_PATH, items)
+    return items
+
+
+def trash_remove(ids: list) -> list[dict]:
+    gone = {str(i) for i in ids}
+    items = [i for i in trash_list() if i.get("id") not in gone]
+    write_json(TRASH_PATH, items)
+    return items
 
 
 def overlay_pending(library: dict, queue: list[dict]) -> dict:
@@ -1450,6 +1502,8 @@ def make_handler(bridge: Bridge, token: str):
                     return self.send_json(200, bridge.sections(track_id))
                 if path == "/history":
                     return self.send_json(200, {"history": read_json(HISTORY_PATH, [])})
+                if path == "/trash":
+                    return self.send_json(200, {"trash": trash_list()})
                 self.send_json(404, {"error": f"unknown endpoint {path}"})
             except Exception as exc:
                 self.send_json(500, {"error": str(exc)})
@@ -1495,6 +1549,17 @@ def make_handler(bridge: Bridge, token: str):
                         raise BadRequest("body must be {\"labels\": [...]}")
                     with bridge.lock:
                         return self.send_json(200, {"labels": save_labels(labels)})
+                if path == "/trash":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict) or not (isinstance(body.get("add"), list)
+                                                          or isinstance(body.get("remove"), list)):
+                        raise BadRequest("body must be {\"add\": [...]} or {\"remove\": [...]}")
+                    with bridge.lock:
+                        items = trash_add(body["add"]) if isinstance(body.get("add"), list) else trash_list()
+                        if isinstance(body.get("remove"), list):
+                            items = trash_remove(body["remove"])
+                    return self.send_json(200, {"trash": items})
                 if path == "/conflicts/resolve":
                     length = int(self.headers.get("Content-Length") or 0)
                     body = json.loads(self.rfile.read(length) or b"{}")

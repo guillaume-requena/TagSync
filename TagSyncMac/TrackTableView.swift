@@ -183,8 +183,8 @@ struct TrackTableView: View {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
         }
         Divider()
-        Button(ordered.count > 1 ? "Supprimer \(ordered.count) morceaux de la bibliothèque…"
-                                 : "Supprimer de la bibliothèque…", role: .destructive) {
+        Button(ordered.count > 1 ? "Mettre \(ordered.count) morceaux à la corbeille"
+                                 : "Mettre à la corbeille", role: .destructive) {
             toDelete = ordered
         }
     }
