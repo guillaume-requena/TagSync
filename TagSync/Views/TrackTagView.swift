@@ -70,10 +70,11 @@ struct TrackTagView: View {
     // MARK: – Track header
 
     var trackHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Centred, with a larger title: the header is the sheet's title now, so it reads as one.
+        VStack(alignment: .center, spacing: 6) {
             // One line, scrolling when too long. A new view per track (the player's sheet
             // follows the track playing), so the scrolling starts over for each title.
-            MarqueeText(text: track.title, font: .headline)
+            MarqueeText(text: track.title, font: .title2.bold())
                 .id(track.id)
             HStack(spacing: 4) {
                 Text(track.artist)
@@ -115,8 +116,9 @@ struct TrackTagView: View {
                     .foregroundColor(.accentColor)
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.top, 22).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .center)
         .background(Color(.secondarySystemGroupedBackground))
     }
 
