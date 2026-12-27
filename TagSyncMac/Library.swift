@@ -413,27 +413,33 @@ final class Library {
 
     /// Deletes the entries' tracks for real: from Rekordbox (with a backup, when it is closed,
     /// playlists included) and from Music.app, the file going to the Mac's Trash. Entries whose
-    /// track isn't found are left in the trash, to be looked at.
+    /// track is already gone have nothing left to delete: they just leave the trash. Those whose
+    /// names fit several tracks stay, since guessing could delete the wrong one.
     func deleteForever(_ entryIds: Set<String>) {
-        let doomed = trash.filter { entryIds.contains($0.id) }.compactMap { e -> (String, Track)? in
+        let picked = trash.filter { entryIds.contains($0.id) }
+        let doomed = picked.compactMap { e -> (String, Track)? in
             if case .found(let t) = trashMatches[e.id] { (e.id, t) } else { nil }
         }
-        guard !doomed.isEmpty else { return }
+        let gone = picked.filter { trashMatches[$0.id] == .missing }.map(\.id)
+        guard !doomed.isEmpty || !gone.isEmpty else { return }
         let ids = Set(doomed.map(\.1.id))
         allTracks.removeAll { ids.contains($0.id) }
         for i in playlists.indices where playlists[i].trackIds.contains(where: ids.contains) {
             playlists[i].trackIds.removeAll(where: ids.contains)
         }
-        trash.removeAll { e in doomed.contains { $0.0 == e.id } }
+        let leaving = Set(doomed.map(\.0) + gone)
+        trash.removeAll { leaving.contains($0.id) }
         applyTrash()
         Task {
             do {
-                try await BridgeAPI.send(changes: doomed.map { _, t in
-                    var c = BridgeAPI.Change(title: t.title, artist: t.artist)
-                    c.delete = .init(path: t.path)
-                    return c
-                })
-                trash = try await BridgeAPI.trash(remove: doomed.map(\.0))
+                if !doomed.isEmpty {
+                    try await BridgeAPI.send(changes: doomed.map { _, t in
+                        var c = BridgeAPI.Change(title: t.title, artist: t.artist)
+                        c.delete = .init(path: t.path)
+                        return c
+                    })
+                }
+                trash = try await BridgeAPI.trash(remove: Array(leaving))
                 await refreshStatus()
             } catch { errorMessage = error.localizedDescription }
             applyTrash()

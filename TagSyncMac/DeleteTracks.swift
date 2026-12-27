@@ -39,7 +39,7 @@ struct TrashView: View {
             .contextMenu(forSelectionType: String.self) { ids in
                 if !ids.isEmpty { menu(for: ids) }
             }
-            .onDeleteCommand { if !picked.isEmpty { toDelete = picked } }
+            .onDeleteCommand { if !picked.isEmpty { ask(picked) } }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .confirmationDialog(question, isPresented: Binding(get: { toDelete != nil },
                                                                set: { if !$0 { toDelete = nil } }),
@@ -62,13 +62,31 @@ struct TrashView: View {
         Button("Remettre") { library.restore(ids); picked.subtract(ids) }
         if !deletable(ids).isEmpty {
             Divider()
-            Button("Supprimer définitivement…", role: .destructive) { toDelete = ids }
+            Button("Supprimer définitivement…", role: .destructive) { ask(ids) }
         }
     }
 
-    /// Entries whose track was found: only those can be deleted.
+    /// Entries that can leave for good: a found track is deleted, a missing one (already gone
+    /// from Rekordbox) just leaves the list. Several fits stay until one is picked by hand.
     private func deletable(_ ids: Set<String>) -> [String] {
-        ids.filter { if case .found = library.trashMatches[$0] { true } else { false } }
+        ids.filter {
+            switch library.trashMatches[$0] {
+            case .found, .missing: true
+            case .several, nil: false
+            }
+        }
+    }
+
+    /// Asks only when something would really be deleted; entries whose track is already gone
+    /// leave at once, since there is nothing to undo.
+    private func ask(_ ids: Set<String>) {
+        let real = ids.contains { if case .found = library.trashMatches[$0] { true } else { false } }
+        if real {
+            toDelete = ids
+        } else {
+            library.deleteForever(ids)
+            picked.subtract(ids)
+        }
     }
 
     private var question: String {
@@ -93,7 +111,7 @@ struct TrashView: View {
                 picked.subtract(target)
             }
             Button(selected.isEmpty ? "Vider la corbeille…" : "Supprimer définitivement…", role: .destructive) {
-                toDelete = target
+                ask(target)
             }
             .disabled(deletable(target).isEmpty)
         }
