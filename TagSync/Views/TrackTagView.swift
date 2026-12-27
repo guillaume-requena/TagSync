@@ -14,29 +14,33 @@ struct TrackTagView: View {
     @State private var showSync         = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                trackHeader
-                ratingSection
-                genreSection
-                labelSection
-                if tagDefs.isEmpty {
-                    Button { showSync = true } label: {
-                        Label("Sync to load your Rekordbox tags", systemImage: "arrow.triangle.2.circlepath")
-                            .frame(maxWidth: .infinity)
+        // The header stays put at the top while the tags scroll under it: the track being tagged
+        // is always in sight, as when its title was in the bar.
+        VStack(spacing: 0) {
+            trackHeader
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ratingSection
+                    genreSection
+                    labelSection
+                    if tagDefs.isEmpty {
+                        Button { showSync = true } label: {
+                            Label("Sync to load your Rekordbox tags", systemImage: "arrow.triangle.2.circlepath")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .padding(.horizontal)
+                        .padding(.top, 20)
                     }
-                    .buttonStyle(.bordered)
-                    .padding(.horizontal)
-                    .padding(.top, 20)
+                    ForEach(tagDefs.categories) { category in
+                        TagSectionView(
+                            category: category,
+                            trackID: track.id,
+                            onAddTag: { addingToCategoryID = category.id }
+                        )
+                    }
+                    Spacer(minLength: 120)   // room for mini player
                 }
-                ForEach(tagDefs.categories) { category in
-                    TagSectionView(
-                        category: category,
-                        trackID: track.id,
-                        onAddTag: { addingToCategoryID = category.id }
-                    )
-                }
-                Spacer(minLength: 120)   // room for mini player
             }
         }
         .background(Color(.systemGroupedBackground))

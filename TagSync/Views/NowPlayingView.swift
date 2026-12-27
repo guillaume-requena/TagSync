@@ -392,12 +392,13 @@ struct NowPlayingView: View {
         .sheet(isPresented: $showMatchSheet) {
             TrackMatchSheet(matches: matches, currentTrackID: player.nowPlayingTrackID)
         }
-        .confirmationDialog("Mettre à la corbeille ?",
-                            isPresented: Binding(get: { trashCandidate != nil },
-                                                 set: { if !$0 { trashCandidate = nil } }),
-                            titleVisibility: .visible,
-                            presenting: trashCandidate) { track in
-            Button("Mettre « \(track.title) » à la corbeille", role: .destructive) {
+        // An alert, in the middle of the screen: recent iOS shows a confirmation dialog as a
+        // bubble pointing at its button, which here landed at the top, over the artwork.
+        .alert("Mettre « \(trashCandidate?.title ?? "") » à la corbeille ?",
+               isPresented: Binding(get: { trashCandidate != nil },
+                                    set: { if !$0 { trashCandidate = nil } }),
+               presenting: trashCandidate) { track in
+            Button("Supprimer", role: .destructive) {
                 PhoneTrash.shared.add(track)
             }
             Button("Annuler", role: .cancel) {}
