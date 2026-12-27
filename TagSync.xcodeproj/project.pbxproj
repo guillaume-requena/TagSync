@@ -78,6 +78,7 @@
 		A035 /* ChallengeShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B035 /* ChallengeShared.swift */; };
 		W005 /* ChallengeShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = B035 /* ChallengeShared.swift */; };
 		A036 /* ChallengeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B036 /* ChallengeStore.swift */; };
+		A053 /* Waveform.swift in Sources */ = {isa = PBXBuildFile; fileRef = B053 /* Waveform.swift */; };
 		A037 /* ChallengeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B037 /* ChallengeView.swift */; };
 		A050 /* ScreenshotScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B050 /* ScreenshotScanner.swift */; };
 		A051 /* WishlistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B051 /* WishlistStore.swift */; };
@@ -153,6 +154,7 @@
 		B031 /* WidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetShared.swift; sourceTree = "<group>"; };
 		B035 /* ChallengeShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeShared.swift; sourceTree = "<group>"; };
 		B036 /* ChallengeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeStore.swift; sourceTree = "<group>"; };
+		B053 /* Waveform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Waveform.swift; sourceTree = "<group>"; };
 		B037 /* ChallengeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChallengeView.swift; sourceTree = "<group>"; };
 		B050 /* ScreenshotScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotScanner.swift; sourceTree = "<group>"; };
 		B051 /* WishlistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WishlistStore.swift; sourceTree = "<group>"; };
@@ -265,6 +267,7 @@
 				B022 /* PlaylistStore.swift */,
 				B033 /* RandomPlay.swift */,
 				B036 /* ChallengeStore.swift */,
+				B053 /* Waveform.swift */,
 				B051 /* WishlistStore.swift */,
 				B050 /* ScreenshotScanner.swift */,
 			);
@@ -565,6 +568,7 @@
 				A033 /* RandomPlay.swift in Sources */,
 				A035 /* ChallengeShared.swift in Sources */,
 				A036 /* ChallengeStore.swift in Sources */,
+				A053 /* Waveform.swift in Sources */,
 				A037 /* ChallengeView.swift in Sources */,
 				A038 /* TrackFilterSheet.swift in Sources */,
 				A052 /* WishlistView.swift in Sources */,

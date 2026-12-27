@@ -40,8 +40,9 @@ struct TrackTagView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(track.title)
-        .navigationBarTitleDisplayMode(.inline)
+        // The title is written once, in the header below, not in the bar as well: the bar had
+        // nothing else in it.
+        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showSync) { SyncView() }
         .alert("Add custom tag", isPresented: Binding(
             get: { addingToCategoryID != nil },
@@ -66,9 +67,10 @@ struct TrackTagView: View {
 
     var trackHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(track.title)
-                .font(.headline)
-                .lineLimit(2)
+            // One line, scrolling when too long. A new view per track (the player's sheet
+            // follows the track playing), so the scrolling starts over for each title.
+            MarqueeText(text: track.title, font: .headline)
+                .id(track.id)
             HStack(spacing: 4) {
                 Text(track.artist)
                     .font(.subheadline)

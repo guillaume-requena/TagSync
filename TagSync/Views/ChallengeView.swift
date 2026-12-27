@@ -427,7 +427,8 @@ private struct ChallengeScrubber: View {
             }
             VStack(spacing: 3) {
                 GeometryReader { geo in
-                    WaveformShape(levels: progress.waveform, fraction: shown / duration)
+                    WaveformBars(levels: progress.waveform, fraction: shown / duration,
+                                 placeholderCount: ChallengePlayer.waveformBars)
                         .contentShape(Rectangle())
                         // The cursor sits under the finger: no animation catching up behind it.
                         .transaction { $0.animation = nil }
@@ -471,41 +472,6 @@ private struct ChallengeScrubber: View {
     private static func format(_ seconds: Double) -> String {
         let s = Int(seconds.rounded(.down))
         return String(format: "%d:%02d", s / 60, s % 60)
-    }
-}
-
-/// Bars like a SoundCloud waveform, coloured by section: blue where the bass carries the
-/// track (drops, grooves), warm where it drops out (intros, breakdowns). Played bars are bright,
-/// the rest dimmed, with a line at the playing position. Small flat bars until it's worked out.
-private struct WaveformShape: View {
-    let levels: [WaveBar]
-    let fraction: Double
-
-    var body: some View {
-        Canvas { context, size in
-            let count = levels.isEmpty ? ChallengePlayer.waveformBars : levels.count
-            let step = size.width / CGFloat(count)
-            let barWidth = max(step * 0.62, 1)
-            let played = size.width * CGFloat(fraction)
-            for i in 0..<count {
-                let bar = levels.isEmpty ? nil : levels[i]
-                let height = max(size.height * CGFloat(bar?.level ?? 0.08), 2)
-                let x = CGFloat(i) * step + (step - barWidth) / 2
-                let rect = CGRect(x: x, y: (size.height - height) / 2, width: barWidth, height: height)
-                let isPlayed = x + barWidth / 2 <= played
-                let color = bar.map { Self.color(bass: $0.bass) } ?? Color(.systemGray3)
-                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                             with: .color(color.opacity(isPlayed ? 1 : 0.38)))
-            }
-            let line = CGRect(x: min(max(played - 1, 0), size.width - 2), y: 0, width: 2, height: size.height)
-            context.fill(Path(roundedRect: line, cornerRadius: 1), with: .color(.primary))
-        }
-    }
-
-    /// From warm orange (no bass) to deep blue (all bass).
-    private static func color(bass: Float) -> Color {
-        let t = Double(min(max(bass, 0), 1))
-        return Color(hue: 0.08 + (0.62 - 0.08) * t, saturation: 0.75, brightness: 0.95 - 0.1 * t)
     }
 }
 

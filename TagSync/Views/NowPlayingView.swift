@@ -5,6 +5,7 @@ struct NowPlayingView: View {
     @ObservedObject private var player   = PlayerController.shared
     @ObservedObject private var progress = PlaybackProgress.shared
     @ObservedObject private var tagStore = TagStore.shared
+    @ObservedObject private var waveforms = WaveformCache.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var selectedTab: Int      = 0
@@ -19,6 +20,9 @@ struct NowPlayingView: View {
     @State private var skipping = false
     // nil = undecided, true = locked horizontal, false = locked vertical
     @State private var artworkDragAxis: Bool? = nil
+    /// The track the trash button was touched for, while the confirmation is up. Kept apart
+    /// from the playing track so a track ending meanwhile doesn't change what gets deleted.
+    @State private var trashCandidate: Track? = nil
 
     private var nowPlayingTrack: Track? {
         MusicLibrary.shared.tracksById[player.nowPlayingTrackID]
@@ -106,7 +110,18 @@ struct NowPlayingView: View {
         let y = v.translation.height
         // Pulled far enough, or flicked down.
         if y > 120 || (v.predictedEndTranslation.height > 260 && y > 20) {
-            dismiss()
+            // The window carries on from the finger, at its speed, to below the screen; only
+            // then is the cover closed, without the system's own slide. That slide started again
+            // from the top at its own pace, which made the window stall and jump on release.
+            let height = UIScreen.main.bounds.height
+            withAnimation(Motion.handoff(velocity: Motion.velocity(v).height, from: y, to: height,
+                                         response: 0.3)) {
+                dragOffset = height
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { player.showNowPlaying = false }
+            }
         } else {
             withAnimation(Motion.handoff(velocity: Motion.velocity(v).height, from: y, to: 0, damping: 0.82)) {
                 dragOffset = 0
@@ -161,6 +176,20 @@ struct NowPlayingView: View {
             // next track even though the audio correctly starts from 0.
             dragFraction = nil
             if !skipping { withAnimation(.none) { artworkSwipeOffset = 0 } }
+            loadWaveforms()
+        }
+        .onAppear { loadWaveforms() }
+        // The track after this one can change while it plays (added to À suivre, list changed).
+        .onChange(of: player.upNextQueue.first?.id) { _ in loadWaveforms() }
+        .onChange(of: player.laterInList.first?.id) { _ in loadWaveforms() }
+    }
+
+    /// The playing track's waveform, then the next one's in the background, so Next shows its
+    /// waveform at once most of the time.
+    private func loadWaveforms() {
+        if let now = nowPlayingTrack { waveforms.load(now) }
+        if let next = player.upNextQueue.first ?? player.laterInList.first {
+            waveforms.load(next, soon: false)
         }
     }
 
@@ -229,6 +258,17 @@ struct NowPlayingView: View {
                                 .foregroundColor(.primary)
                                 .clipShape(Capsule())
                         }
+                        // Same as the swipe in the lists: to the trash, then the next track.
+                        // Asked first, since the track playing is one touch away from the controls.
+                        Button { trashCandidate = track } label: {
+                            Image(systemName: "trash")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background(Color.red.opacity(0.15))
+                                .foregroundColor(.red)
+                                .clipShape(Capsule())
+                        }
+                        .accessibilityLabel("Mettre à la corbeille")
                     }
                 }
                 .padding(.top, 4)
@@ -237,25 +277,39 @@ struct NowPlayingView: View {
 
             Spacer(minLength: 12)
 
-            // ── Progress bar ──────────────────────────────────────────────
+            // ── Progress: the waveform ────────────────────────────────────
+            // Touch or drag it to move in the track, as in the Défi. Flat grey bars stand in
+            // while it is worked out, or for a file the phone can't read.
             VStack(spacing: 6) {
-                Slider(
-                    value: Binding(
-                        get: {
-                            dragFraction ?? (progress.duration > 0
-                                ? progress.currentTime / progress.duration : 0)
-                        },
-                        set: { dragFraction = $0 }
-                    ),
-                    in: 0...1,
-                    onEditingChanged: { editing in
-                        if !editing, let f = dragFraction {
-                            progress.seek(to: f)
-                            dragFraction = nil
-                        }
+                GeometryReader { geo in
+                    WaveformBars(levels: waveforms.bars(for: player.nowPlayingTrackID),
+                                 fraction: dragFraction ?? (progress.duration > 0
+                                     ? progress.currentTime / progress.duration : 0),
+                                 placeholderCount: WaveformCache.bars)
+                        .contentShape(Rectangle())
+                        // The cursor sits under the finger: no animation catching up behind it.
+                        .transaction { $0.animation = nil }
+                        // Follows the finger from the first touch; the track moves on release.
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { v in
+                                dragFraction = min(max(v.location.x / max(geo.size.width, 1), 0), 1)
+                            }
+                            .onEnded { _ in
+                                if let f = dragFraction { progress.seek(to: f) }
+                                dragFraction = nil
+                            })
+                }
+                .frame(height: 44)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Position dans le morceau")
+                .accessibilityValue(formatTime(progress.currentTime))
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: progress.skip(by: 10)
+                    case .decrement: progress.skip(by: -10)
+                    @unknown default: break
                     }
-                )
-                .accentColor(.primary)
+                }
 
                 HStack {
                     let displayTime = dragFraction.map { $0 * progress.duration } ?? progress.currentTime
@@ -337,6 +391,18 @@ struct NowPlayingView: View {
         }
         .sheet(isPresented: $showMatchSheet) {
             TrackMatchSheet(matches: matches, currentTrackID: player.nowPlayingTrackID)
+        }
+        .confirmationDialog("Mettre à la corbeille ?",
+                            isPresented: Binding(get: { trashCandidate != nil },
+                                                 set: { if !$0 { trashCandidate = nil } }),
+                            titleVisibility: .visible,
+                            presenting: trashCandidate) { track in
+            Button("Mettre « \(track.title) » à la corbeille", role: .destructive) {
+                PhoneTrash.shared.add(track)
+            }
+            Button("Annuler", role: .cancel) {}
+        } message: { _ in
+            Text("Il passe au morceau suivant. Il ira dans la corbeille du Mac à la prochaine synchro ; d'ici là, tu peux le remettre.")
         }
     }
 
@@ -630,12 +696,12 @@ private struct MatchRow: View {
 
 // MARK: – Marquee text
 //
-// The parent must supply .id(trackID) so SwiftUI destroys and recreates
+// Also used by the tags sheet. The parent must supply .id(trackID) so SwiftUI destroys and recreates
 // this view on each track change. That resets all @State to defaults
 // (offset = 0) and fires .onAppear fresh, with no bleed-over from the
 // previous track's running task.
 
-private struct MarqueeText: View {
+struct MarqueeText: View {
     let text: String
     let font: Font
     var speed: CGFloat = 38   // pts / second

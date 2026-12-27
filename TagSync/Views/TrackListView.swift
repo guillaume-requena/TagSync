@@ -235,7 +235,7 @@ struct TrackListContent: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // To the trash, not deleted: it can be put back until the next sync, and only the
             // Mac deletes it for real.
-            Button(role: .destructive) { PhoneTrash.shared.add(track) } label: {
+            Button(role: .destructive) { moveToTrash(track) } label: {
                 Label("Supprimer", systemImage: "trash")
             }
             Button { playlistSheetTrack = track } label: {
@@ -253,6 +253,14 @@ struct TrackListContent: View {
             lastShownDecade = decade
             showBPMLabel("\(decade) BPM")
         }
+    }
+
+    /// The row leaves at once, with the list's own delete slide. The library drops the track
+    /// from its lists too, but this list is filtered and sorted again on another thread, and
+    /// until then (or for good, when that pass still read the old list) the row stayed.
+    private func moveToTrash(_ track: Track) {
+        withAnimation(Motion.standard) { cachedSorted.removeAll { $0.id == track.id } }
+        PhoneTrash.shared.add(track)
     }
 
     // MARK: Body
@@ -406,7 +414,9 @@ struct TrackListContent: View {
     // MARK: – Filter + sort (background thread)
 
     private func recompute(thenScroll: Bool = false) {
-        let currentTracks     = tracks
+        // Tracks just put in the trash are left out even if `tracks` doesn't know yet.
+        let trashed           = Set(PhoneTrash.shared.pending.map(\.id))
+        let currentTracks     = trashed.isEmpty ? tracks : tracks.filter { !trashed.contains($0.id) }
         let currentTagFilter  = tagFilter
         let currentPlaylistFilter = playlistFilter
         let placedIDs: Set<String> = currentPlaylistFilter == .all

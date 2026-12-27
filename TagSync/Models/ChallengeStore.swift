@@ -546,66 +546,13 @@ final class ChallengePlayer: ObservableObject {
         if let cached = waveforms[id] { progress.waveform = cached; return }
         progress.waveform = []
         Task.detached(priority: .utility) { [weak self] in
-            let bars = await Self.readWaveform(url: url, bars: Self.waveformBars)
+            let bars = await WaveformReader.read(url: url, bars: Self.waveformBars)
             await MainActor.run {
                 guard let self, !bars.isEmpty else { return }
                 self.waveforms[id] = bars
                 if self.trackID == id { self.progress.waveform = bars }
             }
         }
-    }
-
-    /// The track in `bars` slices: loudness (0…1) and how much of it is bass. Read at 8 kHz mono
-    /// (the lowest rate the reader accepts; below it throws): plenty for a picture, and quick.
-    private static func readWaveform(url: URL, bars: Int) async -> [WaveBar] {
-        let asset = AVURLAsset(url: url)
-        guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
-              let reader = try? AVAssetReader(asset: asset) else { return [] }
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-            AVNumberOfChannelsKey: 1,
-            AVSampleRateKey: 8000,
-        ])
-        guard reader.canAdd(output) else { return [] }
-        reader.add(output)
-        guard reader.startReading() else { return [] }
-
-        // Each sample, and its bass part: a one-pole low-pass at about 150 Hz.
-        var samples: [Float] = []
-        var basses: [Float] = []
-        var low: Float = 0
-        let alpha: Float = 1 - exp(-2 * .pi * 150 / 8000)
-        while let buffer = output.copyNextSampleBuffer() {
-            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
-            let length = CMBlockBufferGetDataLength(block)
-            var chunk = [Int16](repeating: 0, count: length / 2)
-            CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: &chunk)
-            for value in chunk {
-                let x = Float(value)
-                low += alpha * (x - low)
-                samples.append(x)
-                basses.append(low)
-            }
-        }
-        guard samples.count >= bars else { return [] }
-
-        // Root mean square per slice, then scaled to the loudest one. The bass share colours the
-        // bar: drops and grooves (bass) apart from breakdowns and intros (no kick, no bass line).
-        let size = samples.count / bars
-        func rms(_ a: ArraySlice<Float>) -> Float { (a.reduce(0) { $0 + $1 * $1 } / Float(a.count)).squareRoot() }
-        let raw = (0..<bars).map { i -> (Float, Float) in
-            let range = (i * size)..<((i + 1) * size)
-            let all = rms(samples[range])
-            return (all, all > 0 ? min(rms(basses[range]) / all, 1) : 0)
-        }
-        let top = raw.map(\.0).max() ?? 0
-        guard top > 0 else { return [] }
-        let topBass = max(raw.map(\.1).max() ?? 1, 0.01)
-        return raw.map { WaveBar(level: max($0.0 / top, 0.04), bass: $0.1 / topBass) }
     }
 }
 
@@ -618,10 +565,4 @@ final class ChallengeProgress: ObservableObject {
     var isScrubbing = false
     /// A seek on its way.
     var isSeeking = false
-}
-
-/// One slice of a waveform: its loudness (0…1) and its share of bass (0…1).
-struct WaveBar: Equatable {
-    let level: Float
-    let bass: Float
 }
