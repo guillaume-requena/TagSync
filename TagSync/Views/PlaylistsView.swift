@@ -98,7 +98,7 @@ struct PlaylistTreeNodeView: View {
                 Button(role: .destructive) {
                     PlaylistStore.shared.removeFolder(path: fid)
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
                 }
             }
 
@@ -110,7 +110,7 @@ struct PlaylistTreeNodeView: View {
                 Button(role: .destructive) {
                     PlaylistStore.shared.removePlaylist(id: playlist.id)
                 } label: {
-                    Label("Delete", systemImage: "trash")
+                    Label("Delete", systemImage: "trash").labelStyle(.iconOnly)
                 }
             }
         }
@@ -246,7 +246,7 @@ private struct DeletedTreeNodeView: View {
                 Button {
                     PlaylistStore.shared.restoreDeletedFolder(path: fid)
                 } label: {
-                    Label("Restore", systemImage: "arrow.uturn.backward")
+                    Label("Restore", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
                 }
                 .tint(.green)
             }
@@ -288,7 +288,7 @@ struct DeletedPlaylistRow: View {
             Button {
                 PlaylistStore.shared.restoreDeletedPlaylist(id: playlist.id)
             } label: {
-                Label("Restore", systemImage: "arrow.uturn.backward")
+                Label("Restore", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
             }
             .tint(.green)
         }
@@ -485,7 +485,7 @@ struct PlaylistDetailContent: View {
             Button {
                 PlayerController.shared.addToUpNext(track)
             } label: {
-                Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward")
+                Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward").labelStyle(.iconOnly)
             }
             .tint(.orange)
         }
@@ -493,7 +493,7 @@ struct PlaylistDetailContent: View {
             Button(role: .destructive) {
                 store.removeTrack(track.id, from: playlist.id)
             } label: {
-                Label("Remove", systemImage: "minus.circle")
+                Label("Remove", systemImage: "minus.circle").labelStyle(.iconOnly)
             }
         }
         .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))
@@ -527,7 +527,7 @@ struct PlaylistDetailContent: View {
                         .opacity(0.45)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button { store.addTrack(track.id, to: playlist.id) } label: {
-                                Label("Restore", systemImage: "arrow.uturn.backward")
+                                Label("Restore", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
                             }.tint(.green)
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12))

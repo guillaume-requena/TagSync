@@ -196,7 +196,7 @@ struct WishlistView: View {
         .padding(.vertical, 2)
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) { store.remove([entry.id]) } label: {
-                Label("Retirer", systemImage: "trash")
+                Label("Retirer", systemImage: "trash").labelStyle(.iconOnly)
             }
         }
     }

@@ -230,9 +230,12 @@ struct TrackListContent: View {
             keyCompatibility: keyCompatibility(for: track),
             onTagTap: { tagSheetTrack = track }
         )
+        // Swipe buttons show their icon only, here and in every list: with a title, iOS drew
+        // it under the icon on tall rows and beside it on short ones, two looks side by side.
+        // The title stays for VoiceOver.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             Button { PlayerController.shared.addToUpNext(track) } label: {
-                Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward")
+                Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward").labelStyle(.iconOnly)
             }
             .tint(.orange)
         }
@@ -240,10 +243,10 @@ struct TrackListContent: View {
             // To the trash, not deleted: it can be put back until the next sync, and only the
             // Mac deletes it for real.
             Button(role: .destructive) { moveToTrash(track) } label: {
-                Label("Supprimer", systemImage: "trash")
+                Label("Supprimer", systemImage: "trash").labelStyle(.iconOnly)
             }
             Button { playlistSheetTrack = track } label: {
-                Label("Playlist", systemImage: "music.note.list")
+                Label("Playlist", systemImage: "music.note.list").labelStyle(.iconOnly)
             }
             .tint(.purple)
         }

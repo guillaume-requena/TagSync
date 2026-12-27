@@ -618,7 +618,7 @@ private struct TrackMatchSheet: View {
                                 Button {
                                     PlayerController.shared.addToUpNext(match.track)
                                 } label: {
-                                    Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward")
+                                    Label("Next Up", systemImage: "text.line.first.and.arrowtriangle.forward").labelStyle(.iconOnly)
                                 }
                                 .tint(.orange)
                             }

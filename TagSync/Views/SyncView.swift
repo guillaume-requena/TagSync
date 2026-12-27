@@ -192,7 +192,7 @@ private struct PhoneTrashView: View {
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                         Button { withAnimation(Motion.standard) { trash.putBack([e.id]) } } label: {
-                            Label("Remettre", systemImage: "arrow.uturn.backward")
+                            Label("Remettre", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
                         }
                         .tint(.blue)
                     }
