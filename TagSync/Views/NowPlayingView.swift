@@ -402,8 +402,6 @@ struct NowPlayingView: View {
                 PhoneTrash.shared.add(track)
             }
             Button("Annuler", role: .cancel) {}
-        } message: { _ in
-            Text("Il passe au morceau suivant. Il ira dans la corbeille du Mac à la prochaine synchro ; d'ici là, tu peux le remettre.")
         }
     }
 

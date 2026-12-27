@@ -124,6 +124,10 @@ struct PlaylistFilterButton: View {
 
 private final class RecomputeVersionBox: ObservableObject {
     var version = 0  // plain var, NOT @Published → no objectWillChange, no extra renders
+    /// The list as of the last body pass. `onChange` runs the closure made at the pass before
+    /// the change, so reading `tracks` there gave the old list: a track put in the trash stayed,
+    /// a track put back didn't come back, until something else filtered the list again.
+    var tracks: [Track] = []
 }
 
 // MARK: – Reusable track list
@@ -266,6 +270,7 @@ struct TrackListContent: View {
     // MARK: Body
 
     var body: some View {
+        let _ = (versionBox.tracks = tracks)
         ScrollViewReader { proxy in
             List {
                 if !cachedSorted.isEmpty {
@@ -416,7 +421,8 @@ struct TrackListContent: View {
     private func recompute(thenScroll: Bool = false) {
         // Tracks just put in the trash are left out even if `tracks` doesn't know yet.
         let trashed           = Set(PhoneTrash.shared.pending.map(\.id))
-        let currentTracks     = trashed.isEmpty ? tracks : tracks.filter { !trashed.contains($0.id) }
+        let latest            = versionBox.tracks.isEmpty ? tracks : versionBox.tracks
+        let currentTracks     = trashed.isEmpty ? latest : latest.filter { !trashed.contains($0.id) }
         let currentTagFilter  = tagFilter
         let currentPlaylistFilter = playlistFilter
         let placedIDs: Set<String> = currentPlaylistFilter == .all
