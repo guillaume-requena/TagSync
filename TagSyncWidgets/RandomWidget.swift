@@ -84,27 +84,35 @@ private struct RerollButton: View {
     }
 }
 
-/// "129 BPM", the number large: it's what you look for.
+/// "129 BPM", the number large: it's what you look for. Next to the die there's little room, so
+/// the whole of it takes the largest size that fits: cutting either part ("1…" or "BPM" as "…")
+/// loses what it says.
 private struct BPMText: View {
     let bpm: Double
     var size: CGFloat = 30
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(size)
+            line(size * 0.85)
+            line(size * 0.72)
+            line(size * 0.6)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(bpm > 0 ? "\(Int(bpm.rounded()))" : "–")
                 .font(.system(size: size, weight: .bold, design: .rounded))
                 .contentTransition(.numericText(value: bpm))
-                // Next to the die there's little room: without this the number, the one
-                // thing looked for, was the first to be cut down to "…".
-                .layoutPriority(1)
             Text("BPM")
                 .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
                 .opacity(0.75)
         }
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
         .monospacedDigit()
-        .accessibilityElement(children: .combine)
+        .lineLimit(1)
+        .fixedSize()
     }
 }
 
