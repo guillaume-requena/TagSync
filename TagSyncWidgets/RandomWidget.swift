@@ -257,10 +257,13 @@ private struct SmallView: View {
         Group {
             if let now = entry.nowPlaying {
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
+                    // The BPM's baseline sits on the bottom of the die's circle: lined up on
+                    // the tops, the small "BPM" floated halfway down the circle.
+                    HStack(alignment: .lastTextBaseline) {
                         BPMText(bpm: now.bpm)
                         Spacer(minLength: 4)
                         RerollButton(bpm: entry.targetBPM)
+                            .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
                     }
                     Spacer(minLength: 4)
                     TrackText(nowPlaying: now, titleLines: 1)
