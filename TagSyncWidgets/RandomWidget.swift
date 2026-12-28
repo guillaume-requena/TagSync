@@ -94,10 +94,15 @@ private struct BPMText: View {
             Text(bpm > 0 ? "\(Int(bpm.rounded()))" : "–")
                 .font(.system(size: size, weight: .bold, design: .rounded))
                 .contentTransition(.numericText(value: bpm))
+                // Next to the die there's little room: without this the number, the one
+                // thing looked for, was the first to be cut down to "…".
+                .layoutPriority(1)
             Text("BPM")
                 .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
                 .opacity(0.75)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
         .monospacedDigit()
         .accessibilityElement(children: .combine)
     }
