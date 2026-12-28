@@ -134,13 +134,13 @@ private struct TrackText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(nowPlaying.title)
-                .font(.system(large ? .headline : .subheadline, weight: .semibold))
+                .font(large ? .system(size: 19, weight: .semibold) : .system(.subheadline, weight: .semibold))
                 .lineLimit(titleLines)
                 // Large on one line, a title runs out of room fast: a little smaller first,
                 // cut only after that.
-                .minimumScaleFactor(large ? 0.8 : 1)
+                .minimumScaleFactor(large ? 0.7 : 1)
             Text(nowPlaying.artist)
-                .font(large ? .subheadline : .caption)
+                .font(large ? .system(size: 16) : .caption)
                 .opacity(0.75)
                 .lineLimit(1)
         }
@@ -273,7 +273,7 @@ private struct SmallView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     // The die sits by the stepper, both controls on one row, so the BPM and
                     // the track get the whole width and can be large.
-                    BPMText(bpm: now.bpm, size: 40)
+                    BPMText(bpm: now.bpm, size: 34)
                     Spacer(minLength: 4)
                     TrackText(nowPlaying: now, titleLines: 1, large: true)
                     Spacer(minLength: 6)
