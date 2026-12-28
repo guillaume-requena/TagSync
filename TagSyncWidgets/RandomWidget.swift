@@ -75,6 +75,9 @@ private struct RerollButton: View {
         Button(intent: PlayRandomIntent(bpm: bpm)) {
             Image(systemName: "dice.fill")
                 .font(.system(size: size * 0.45, weight: .semibold))
+                // The symbol's two dice sit a little up and left in its own box (measured on
+                // the device, about 1.3% of the circle): moved back so the pair is centred.
+                .offset(x: size * 0.013, y: size * 0.013)
                 .frame(width: size, height: size)
                 .background(.white.opacity(0.22), in: Circle())
                 .widgetAccentable()
