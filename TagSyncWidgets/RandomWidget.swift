@@ -66,6 +66,14 @@ struct RandomWidgetView: View {
 
 // MARK: – Pieces
 
+private extension View {
+    /// The "dice.fill" symbol's two dice sit a little up and left in its own box (measured on
+    /// the device, about 3% of the font size): moved back so the pair is centred in a circle.
+    func dieCentred(_ fontSize: CGFloat) -> some View {
+        offset(x: fontSize * 0.029, y: fontSize * 0.029)
+    }
+}
+
 /// The re-roll button: a die, since it draws another track at random.
 private struct RerollButton: View {
     let bpm: Int
@@ -75,9 +83,7 @@ private struct RerollButton: View {
         Button(intent: PlayRandomIntent(bpm: bpm)) {
             Image(systemName: "dice.fill")
                 .font(.system(size: size * 0.45, weight: .semibold))
-                // The symbol's two dice sit a little up and left in its own box (measured on
-                // the device, about 1.3% of the circle): moved back so the pair is centred.
-                .offset(x: size * 0.013, y: size * 0.013)
+                .dieCentred(size * 0.45)
                 .frame(width: size, height: size)
                 .background(.white.opacity(0.22), in: Circle())
                 .widgetAccentable()
@@ -346,6 +352,7 @@ private struct CircularView: View {
                 AccessoryWidgetBackground()
                 VStack(spacing: 0) {
                     Image(systemName: "dice.fill").font(.system(size: 18, weight: .semibold))
+                        .dieCentred(18)
                     Text("\(entry.targetBPM)")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .monospacedDigit()
