@@ -123,14 +123,18 @@ private struct BPMText: View {
 private struct TrackText: View {
     let nowPlaying: WidgetShared.NowPlaying
     var titleLines = 2
+    var large = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(nowPlaying.title)
-                .font(.system(.subheadline, weight: .semibold))
+                .font(.system(large ? .headline : .subheadline, weight: .semibold))
                 .lineLimit(titleLines)
+                // Large on one line, a title runs out of room fast: a little smaller first,
+                // cut only after that.
+                .minimumScaleFactor(large ? 0.8 : 1)
             Text(nowPlaying.artist)
-                .font(.caption)
+                .font(large ? .subheadline : .caption)
                 .opacity(0.75)
                 .lineLimit(1)
         }
@@ -216,7 +220,7 @@ private struct TempoStepper: View {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
                 // Fills whatever the stepper is given, so it can line up with other buttons.
-                .frame(minWidth: 28, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 24, maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -255,24 +259,23 @@ private struct StartView: View {
 
 private struct SmallView: View {
     let entry: RandomEntry
+    private static let control: CGFloat = 34
 
     var body: some View {
         Group {
             if let now = entry.nowPlaying {
                 VStack(alignment: .leading, spacing: 0) {
-                    // The BPM's baseline sits on the bottom of the die's circle: lined up on
-                    // the tops, the small "BPM" floated halfway down the circle.
-                    HStack(alignment: .lastTextBaseline) {
-                        BPMText(bpm: now.bpm)
-                        Spacer(minLength: 4)
-                        RerollButton(bpm: entry.targetBPM)
-                            .alignmentGuide(.lastTextBaseline) { $0[.bottom] }
+                    // The die sits by the stepper, both controls on one row, so the BPM and
+                    // the track get the whole width and can be large.
+                    BPMText(bpm: now.bpm, size: 40)
+                    Spacer(minLength: 4)
+                    TrackText(nowPlaying: now, titleLines: 1, large: true)
+                    Spacer(minLength: 6)
+                    HStack(spacing: 8) {
+                        TempoStepper(bpm: entry.targetBPM)
+                        RerollButton(bpm: entry.targetBPM, size: Self.control)
                     }
-                    Spacer(minLength: 4)
-                    TrackText(nowPlaying: now, titleLines: 1)
-                    Spacer(minLength: 4)
-                    TempoStepper(bpm: entry.targetBPM)
-                        .frame(height: 30)
+                    .frame(height: Self.control)
                 }
             } else {
                 StartView(bpm: entry.targetBPM)
